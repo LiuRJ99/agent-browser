@@ -6,6 +6,7 @@ export function approvalReadyForSession(
   sessionId: string | null,
   sessionChanging: boolean,
 ): boolean {
+  if (request?.sessionId?.startsWith('mcp:')) return true
   if (request === undefined || sessionChanging) return false
   return request.sessionId === undefined || request.sessionId === sessionId
 }
@@ -17,6 +18,7 @@ export function approvalSessionToFocus(
   sessionChanging: boolean,
   connected: boolean,
 ): string | undefined {
+  if (request?.sessionId?.startsWith('mcp:')) return undefined
   if (!connected || request?.sessionId === undefined || sessionChanging || request.sessionId === sessionId) {
     return undefined
   }

@@ -23,7 +23,7 @@ $ProgressPreference = 'SilentlyContinue'
 # message into question marks on a non-Chinese install.
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
 
-$Repository = 'LiuRJ99/dsh-browser'
+$Repository = 'LiuRJ99/agent-browser'
 $RemoteRef = 'main'
 $DshHomeDir = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }
 $ManagedRoot = Join-Path $DshHomeDir 'dsh-browser'
@@ -441,7 +441,7 @@ if ($IsUpdate) {
   Write-Host ''
   Write-Pair "    地址栏输入 chrome://extensions" "    Type chrome://extensions in the address bar"
   Write-Host ''
-  Write-Pair '如果页面上已有“Agent 浏览器助手”卡片：' 'If the “Agent Browser Assistant” card is already listed:'
+  Write-Pair '如果页面上已有“agent-browser”卡片：' 'If the “agent-browser” card is already listed:'
   Write-Pair '  点击卡片上的“重新加载”按钮，让扩展加载新文件。' '  Click “Reload” on that card so it picks up the updated files.'
   Write-Host ''
   Write-Pair "如果没有该卡片（例如从未加载过）：" "If the card is not listed (e.g. it was never loaded):"
@@ -450,7 +450,7 @@ if ($IsUpdate) {
   Write-Pair "  选择这个目录：" "  Select this directory:"
   Write-Host ("   {0}" -f $DistDir)
   Write-Host ''
-  Write-Pair '出现 “Agent 浏览器助手” 卡片即成功。' 'When the “Agent Browser Assistant” card appears, it is loaded.'
+  Write-Pair '出现 “agent-browser” 卡片即成功。' 'When the “agent-browser” card appears, it is loaded.'
 } else {
   if ($ChromeOpened) {
     Write-Pair "Chrome 扩展管理页已打开，请完成以下操作：" "Chrome Extensions is open. Complete these steps:"
@@ -477,4 +477,4 @@ Write-Host ("• 启动固定版本：cd {0}; pnpm start" -f $QuotedRoot)
 Write-Host ("   Start the pinned version: cd {0}; pnpm start" -f $QuotedRoot)
 Write-Pair "• 或启动 npm 最新版本：npx @deepseek-ai/dsh web" "Or start the latest npm version: npx @deepseek-ai/dsh web"
 Write-Host ''
-Write-Pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/LiuRJ99/dsh-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/LiuRJ99/dsh-browser"
+Write-Pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/LiuRJ99/agent-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/LiuRJ99/agent-browser"

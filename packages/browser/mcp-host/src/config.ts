@@ -60,7 +60,7 @@ export class ConfigError extends Error {
 /** Print usage text to stderr. */
 export function usage(): string {
   return [
-    'Usage: dsh-browser-mcp [options]',
+    'Usage: agent-browser-mcp [options]',
     '',
     'Options:',
     `  --port <n>                  Loopback port (default ${DEFAULT_PORT}; 0 = ephemeral for tests)`,
@@ -146,7 +146,7 @@ export function parseConfig(argv: readonly string[], env: NodeJS.ProcessEnv = pr
   const token = optionalString(values.get('token') ?? env.DSH_MCP_TOKEN ?? env.DSH_BRIDGE_TOKEN)
   const screenshotDir = values.get('screenshot-dir')
     ?? env.DSH_MCP_SCREENSHOT_DIR
-    ?? join(tmpdir(), 'dsh-browser-mcp-screenshots')
+    ?? join(tmpdir(), 'agent-browser-mcp-screenshots')
   if (screenshotDir.trim() === '') throw new ConfigError('screenshot-dir must not be empty')
 
   return {

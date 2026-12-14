@@ -12,6 +12,8 @@ import { normalizeTrustedOrigins } from '../security/trusted-origins.ts'
 /** Build the editable settings form from one stored snapshot. */
 export function settingsFromStored(raw: Partial<PanelSettings> | undefined): PanelSettings {
   return {
+    ...(raw?.bridgeHost ? { bridgeHost: raw.bridgeHost } : {}),
+    ...(raw?.mcpToken ? { mcpToken: raw.mcpToken } : {}),
     bridgeUrl: raw?.bridgeUrl ?? '',
     token: raw?.token ?? '',
     autoConnect: raw?.autoConnect ?? false,

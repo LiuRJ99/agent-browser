@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Standalone dsh-browser MCP host entry point.
+ * Standalone agent-browser MCP host entry point.
  *
  * Starts the loopback bridge WebSocket server, then connects the MCP stdio
  * server that Claude Code launches. All diagnostic logging goes to stderr so
@@ -9,15 +9,20 @@
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { BridgeToolError, StandaloneBridgeServer } from './bridge-server.js'
-import { ConfigError, parseConfig, usage } from './config.js'
+import { runAdapter, serveClients } from './shared-host.js'
+import { ConfigError, parseConfig, usage, type Config } from './config.js'
 import { createMcpServer } from './mcp-server.js'
 import { TOOL_DEFINITIONS } from './tools.js'
 
 function log(message: string): void {
-  process.stderr.write(`[dsh-browser-mcp] ${message}\n`)
+  process.stderr.write(`[agent-browser-mcp] ${message}\n`)
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === '--shared-child' && process.send) {
+    const config = await new Promise<Config>(resolve => process.once('message', resolve))
+    return start(config, true)
+  }
   let parsed: ReturnType<typeof parseConfig>
   try {
     parsed = parseConfig(process.argv.slice(2))
@@ -34,6 +39,11 @@ async function main(): Promise<void> {
     return
   }
   const config = parsed.config
+  if (config.port !== 0 && process.getuid) return runAdapter(config)
+  return start(config, false)
+}
+
+async function start(config: Config, shared: boolean): Promise<void> {
 
   const bridge = new StandaloneBridgeServer({
     port: config.port,
@@ -59,17 +69,12 @@ async function main(): Promise<void> {
     process.exit(1)
   }
 
+  if (shared) return serveClients(bridge, config)
   const mcp = createMcpServer(bridge, config)
-  await mcp.connect(new StdioServerTransport())
-  // The HTTP listener would otherwise keep this process (and port 43190)
-  // alive after Claude Code closes stdin. Release both when MCP closes.
-  mcp.onclose = () => { void shutdown('MCP transport closed') }
-
   log(`listening on ws://127.0.0.1:${port}/ext/bridge`)
   log(`discovery endpoint: http://127.0.0.1:${port}/ext/bridge-config`)
   log(`tools: ${TOOL_DEFINITIONS.length}`)
   log(`authentication: ${config.token === undefined ? 'loopback chrome-extension origin only' : 'loopback chrome-extension origin, or bearer token'}`)
-  log(`screenshot directory: ${config.screenshotDir}`)
   log(`tool timeout: ${config.toolTimeoutMs}ms`)
 
   let closing = false
@@ -89,6 +94,12 @@ async function main(): Promise<void> {
     }
     process.exit(0)
   }
+  const release = mcp.onclose
+  mcp.onclose = () => { release?.(); void shutdown('MCP transport closed') }
+  process.stdin.once('end', () => { void shutdown('stdin ended') })
+  process.stdin.once('close', () => { void shutdown('stdin closed') })
+  process.stdin.once('error', () => { void shutdown('stdin error') })
+  await mcp.connect(new StdioServerTransport())
   process.on('SIGINT', () => { void shutdown('SIGINT') })
   process.on('SIGTERM', () => { void shutdown('SIGTERM') })
   // Never log tool args or page content; this handler only reports the class
@@ -101,4 +112,7 @@ async function main(): Promise<void> {
   })
 }
 
-await main()
+await main().catch(error => {
+  log(error instanceof Error ? error.message : 'failed to start')
+  process.exit(1)
+})

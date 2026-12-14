@@ -5,7 +5,7 @@
 # No further configuration is required: the extension discovers local dsh automatically and loopback connections require no token.
 set -euo pipefail
 
-REPOSITORY="LiuRJ99/dsh-browser"
+REPOSITORY="LiuRJ99/agent-browser"
 REMOTE_REF="main"
 DSH_HOME_DIR="${DSH_HOME:-$HOME/.dsh}"
 MANAGED_ROOT="$DSH_HOME_DIR/dsh-browser"
@@ -377,7 +377,7 @@ if [ "$IS_UPDATE" -eq 1 ]; then
   printf '\n'
   print_pair "    地址栏输入 chrome://extensions" "    Type chrome://extensions in the address bar"
   printf '\n'
-  print_pair "如果页面上已有“Agent 浏览器助手”卡片：" "If the “Agent Browser Assistant” card is already listed:"
+  print_pair "如果页面上已有“agent-browser”卡片：" "If the “agent-browser” card is already listed:"
   print_pair "  点击卡片上的“重新加载”按钮，让扩展加载新文件。" "  Click “Reload” on that card so it picks up the updated files."
   printf '\n'
   print_pair "如果没有该卡片（例如从未加载过）：" "If the card is not listed (e.g. it was never loaded):"
@@ -386,7 +386,7 @@ if [ "$IS_UPDATE" -eq 1 ]; then
   print_pair "  选择这个目录：" "  Select this directory:"
   printf '   %s\n' "$DIST_DIR"
   printf '\n'
-  print_pair "出现 “Agent 浏览器助手” 卡片即成功。" "When the “Agent Browser Assistant” card appears, it is loaded."
+  print_pair "出现 “agent-browser” 卡片即成功。" "When the “agent-browser” card appears, it is loaded."
 else
   if [ "$CHROME_OPENED" -eq 1 ]; then
     print_pair "Chrome 扩展管理页已打开，请完成以下操作：" "Chrome Extensions is open. Complete these steps:"
@@ -420,4 +420,4 @@ printf '• 启动固定版本：cd %q && pnpm start\n' "$ROOT"
 printf '   Start the pinned version: cd %q && pnpm start\n' "$ROOT"
 print_pair "• 或启动 npm 最新版本：npx @deepseek-ai/dsh web" "Or start the latest npm version: npx @deepseek-ai/dsh web"
 printf '\n'
-print_pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/LiuRJ99/dsh-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/LiuRJ99/dsh-browser"
+print_pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/LiuRJ99/agent-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/LiuRJ99/agent-browser"

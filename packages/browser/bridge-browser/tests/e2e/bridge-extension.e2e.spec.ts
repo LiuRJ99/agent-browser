@@ -187,9 +187,10 @@ describe('extension ↔ bridge e2e', () => {
     const panel = await browser.newPage()
     await panel.goto(`chrome-extension://${new URL(sw.url()).host}/panel/index.html`)
     await panel.locator('button[aria-label="打开设置"]').click()
+    await panel.selectOption('select:has(option[value="custom"])', 'custom')
     await panel.fill('input[placeholder*="自动检测"]', `ws://127.0.0.1:${port}`)
     await panel.fill('input[type="password"]', TOKEN)
-    await panel.selectOption('select', 'auto')
+    await panel.selectOption('select:has(option[value="auto"])', 'auto')
     await panel.click('text=保存并连接')
     await expect.poll(() => panel.locator('.connection').textContent(), { timeout: 15_000 }).toContain('已连接')
     const target = await browser.newPage()
@@ -251,7 +252,7 @@ describe('extension ↔ bridge e2e', () => {
     expect(new URL(sw.url()).host.length).toBeGreaterThan(0)
 
     const manifest = await sw.evaluate(() => chrome.runtime.getManifest().name)
-    expect(manifest).toBe('Agent 浏览器助手')
+    expect(manifest).toBe('agent-browser')
 
     // Clicking the toolbar icon must open the side panel automatically.
     const behavior = await sw.evaluate(() => chrome.sidePanel.getPanelBehavior())
@@ -278,9 +279,10 @@ describe('extension ↔ bridge e2e', () => {
     const initialIds = new Set(initialSessions.map(session => session.id))
 
     await panel.click('button[aria-label="打开设置"]')
+    await panel.selectOption('select:has(option[value="custom"])', 'custom')
     await panel.fill('input[placeholder*="自动检测"]', `ws://127.0.0.1:${port}`)
     await panel.fill('input[type="password"]', TOKEN)
-    await panel.selectOption('select', 'ask')
+    await panel.selectOption('select:has(option[value="ask"])', 'ask')
     await panel.click('text=保存并连接')
 
     // The settings must land in background storage before the reconnect.

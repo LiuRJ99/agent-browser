@@ -1,20 +1,14 @@
-# dsh Browser Control
+# agent-browser
 
 **English** | [中文](README.zh.md)
 
 <img width="1701" height="897" alt="dsh Browser Control" src="https://github.com/user-attachments/assets/3b1f3a25-f962-4e02-a9ef-d23e0d01fc8e" />
 
-Connect [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to the Chrome or Firefox tab you are already using. The model can read page content, click controls, fill forms, scroll, and navigate while preserving your login state, session, and cookies. A side panel or sidebar provides the conversation UI.
+Control Chrome or Firefox from DSH, Claude Code and Claude Desktop. Choose **DSH + Claude Code / App** in extension settings and save to connect both hosts. Existing installations keep their previous selection.
 
-`dsh` is DeepSeek AI's open-source, plugin-based agent harness. This repository provides a companion browser bridge plugin and Chrome/Firefox MV3 extension as one standalone pnpm workspace.
+The DSH plugin serves discovery and WebSocket traffic on loopback port `43189`. Claude MCP uses `43190`. On macOS and Linux, stdio clients with matching configuration share the listener and have independent tab bindings. See [MCP setup and verification](packages/browser/mcp-host/README.md).
 
-Browser operation remains text-only: pages become structured text with a numbered inventory of interactive elements, and the model addresses those elements by number. dsh 0.1.1 multimodal chat is separate from that page channel—the side panel accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support, while browser tools still never capture screenshots.
-
-## DSH 0.2.0-rc.2 candidate adaptation
-
-Current source version is `0.1.20-dev.1` with bridge `0.0.20-dev.1`. Host compatibility is `>=0.2.0-rc.2`. Use the matching bridge and extension assets from this release.
-
-607 tests, type checks, and Chrome/Firefox builds passed. Run `pnpm test:smoke` against a complete official npm Host for runtime smoke coverage of discovery, token authentication and session recovery after restart.
+Version `0.1.21-dev.1` pairs with DSH plugin `0.0.21-dev.1`. The package identifier `@yuxianglin/dsh-bridge-browser` and directory `extensions/dsh-browser` remain stable for existing installs.
 
 ### Panel scrolling update
 
@@ -27,16 +21,16 @@ The standard `dsh plugin` command alone cannot install this project. The integra
 macOS and Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
-When the installer opens `chrome://extensions`, follow its instructions to load or reload **Agent Browser Assistant**. If dsh is already running, restart it after installation. See [Detailed installation and usage](#detailed-installation-and-usage) for prerequisites, startup commands, updates, and developer installation.
+When the installer opens `chrome://extensions`, follow its instructions to load or reload **agent-browser**. If dsh is already running, restart it after installation. See [Detailed installation and usage](#detailed-installation-and-usage) for prerequisites, startup commands, updates, and developer installation.
 
 > [!IMPORTANT]
 > The unscoped [`dsh-browser`](https://www.npmjs.com/package/dsh-browser) package on npm belongs to a different project and is not affiliated with this repository. This project is not currently published as an npm package; use the installer above.
@@ -71,7 +65,7 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 
 ## Fork Enhancements
 
-> This repository is a maintained and enhanced fork of [`Lum1104/dsh-browser`](https://github.com/Lum1104/dsh-browser) (maintained at [`LiuRJ99/dsh-browser`](https://github.com/LiuRJ99/dsh-browser)). While retaining the upstream text-first design and low latency, it brings multi-tab coordination, heap memory stabilization, dedicated session tab isolation, and improved permission governance.
+> This repository is a maintained and enhanced fork of [`Lum1104/dsh-browser`](https://github.com/Lum1104/dsh-browser) (maintained at [`LiuRJ99/agent-browser`](https://github.com/LiuRJ99/agent-browser)). While retaining the upstream text-first design and low latency, it brings multi-tab coordination, heap memory stabilization, dedicated session tab isolation, and improved permission governance.
 
 ### 1. Installation from this Fork
 
@@ -79,12 +73,12 @@ Run the managed installer pointing to the maintained fork repository:
 
 macOS & Linux:
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 Windows (PowerShell):
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
 ### 2. Multi-Tab Coordination & `browser_attach_tab`
@@ -150,13 +144,13 @@ Requirements: Node.js `^22.19` or `>=24`, Corepack/pnpm, and Chrome 116+ or Fire
 For a managed installation, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 or, on Windows:
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
 The installer downloads `main`, builds and registers the bridge plugin, builds the Chrome extension into `~/.dsh/browser-extension`, and opens `chrome://extensions`. On the first install, load that directory as an unpacked extension; on updates, click **Reload**. Restart dsh if it is already running.
@@ -168,8 +162,8 @@ The Windows command downloads `install.ps1` and runs it rather than piping it in
 To install the current branch from a source checkout instead:
 
 ```sh
-git clone https://github.com/LiuRJ99/dsh-browser.git
-cd dsh-browser
+git clone https://github.com/LiuRJ99/agent-browser.git
+cd agent-browser
 ./scripts/install.sh
 ```
 

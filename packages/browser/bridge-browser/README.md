@@ -22,23 +22,23 @@ Workspace grouping is best-effort. If the composition has no workspace domain, d
 
 ### Desktop port discovery
 
-Official DSH Desktop starts its Web server with `--port 0`, so its bridge port may change after a restart. The bridge publishes the live WebSocket address at `http://127.0.0.1:43189/ext/bridge-config`. Choose **Host → DSH (auto-detect 43189)** in the extension settings and save to enable auto-discovery; when auto-connect is enabled, repeated connection failures trigger discovery again. Manual addresses remain pinned.
+DSH serves discovery and WebSocket connections on loopback port `43189`. Select **DSH + Claude Code / App** to connect the independent MCP host on `43190` as well.
 
-The discovery listener only serves `GET`/`HEAD /ext/bridge-config`, returns no token, and closes when the plugin unloads. WebSocket authentication and browser approvals still apply. If another process occupies `discoveryPort`, startup continues with a warning; use a manual bridge address or free that port. The listener does not provide multi-Host selection.
+The listener serves only discovery and the authenticated browser bridge. It never proxies the Host API.
 
 ## Usage
 
 The remote installer downloads an installer-managed workspace, builds the plugin, and registers its official bundle in the local dsh `web` profile. It requires neither Git nor a local clone:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 cd ~/.dsh/dsh-browser && pnpm start
 ```
 
 On Windows, run the PowerShell installer instead:
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 cd $HOME\.dsh\dsh-browser; pnpm start
 ```
 

@@ -1,8 +1,9 @@
 /**
- * Publish a dynamic Desktop bridge URL on a stable loopback discovery port.
+ * Desktop loopback endpoint for discovery and authenticated bridge traffic.
  * Adapted from omdsh-dev/dsh-browser#127 (dc8f9fddf623c9a3e2da54f66768bad7ef674833).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { BridgeServer } from './server.ts'
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH } from './protocol.ts'
 
 export const DEFAULT_DISCOVERY_PORT = 43189
@@ -13,10 +14,12 @@ export interface DiscoveryListenerOptions {
   port: number
   /** Read the actual Web port per request, including during Host startup. */
   webPort: () => number | undefined
+  /** When supplied, serve the bridge here instead of advertising the Host's Web port. */
+  bridge?: Pick<BridgeServer, 'handleUpgrade'>
   warn: (message: string) => void
 }
 
-/** This listener only publishes an address; it never proxies WebSocket or API calls. */
+/** Only publish the bridge address. Never expose the Host API or local control route. */
 export function createDiscoveryHandler(
   webPort: () => number | undefined,
 ): (req: IncomingMessage, res: ServerResponse) => void {
@@ -47,7 +50,23 @@ export function createDiscoveryHandler(
 /** A busy discovery port must not prevent the Host or its existing bridge from starting. */
 export async function startDiscoveryListener(options: DiscoveryListenerOptions): Promise<Server | undefined> {
   if (options.port !== 0 && options.port === options.webPort()) return undefined
-  const server = createServer(createDiscoveryHandler(options.webPort))
+  const bridge = options.bridge
+  const server: Server = createServer(createDiscoveryHandler(() => {
+    if (!bridge) return options.webPort()
+    const address = server.address()
+    return address && typeof address !== 'string' ? address.port : undefined
+  }))
+  if (bridge) {
+    // Use the same authenticated slot and lifecycle as the ordinary Web route.
+    server.on('upgrade', (req, socket, head) => {
+      socket.on('error', () => socket.destroy())
+      if (req.method !== 'GET' || req.url !== BRIDGE_PATH) {
+        socket.destroy()
+        return
+      }
+      try { bridge.handleUpgrade(req, socket, head) } catch { socket.destroy() }
+    })
+  }
   try {
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error): void => { reject(error) }

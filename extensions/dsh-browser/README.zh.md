@@ -1,4 +1,4 @@
-# dsh 浏览器操作扩展（Chrome 与 Firefox MV3）
+# agent-browser · Chrome / Firefox MV3
 
 [English](README.md) | 中文
 
@@ -56,13 +56,13 @@ pnpm --filter dsh-browser-extension run test
 1. **构建并安装扩展**：
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
    ```
 
    Windows 请改在 PowerShell 中运行：
 
    ```powershell
-   $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+   $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
    ```
 
    脚本会把托管 workspace 下载到 `~/.dsh/dsh-browser`，构建桥插件，把它的官方 bundle 注册到本机 dsh 的 `web` profile，再构建扩展并把产物复制到稳定目录 `~/.dsh/browser-extension`，然后打开 `chrome://extensions`。开启开发者模式，选择「加载已解压的扩展程序」，加载扩展目录。再次运行该命令会更新托管安装。
@@ -70,8 +70,8 @@ pnpm --filter dsh-browser-extension run test
    clone 得到的 checkout 也使用同一个安装器，而且不会下载或覆盖源码：
 
    ```sh
-   git clone https://github.com/LiuRJ99/dsh-browser.git
-   cd dsh-browser
+   git clone https://github.com/LiuRJ99/agent-browser.git
+   cd agent-browser
    ./scripts/install.sh
    ```
 
@@ -93,7 +93,7 @@ pnpm --filter dsh-browser-extension run test
 
    两种命令都会从本机 `web` profile 加载同一个 bundle。默认端口为 3080；如被占用，可追加 `--port <port>`。
 
-   **官方 DSH Desktop 用户**：Desktop 使用 `--port 0` 启动 Web 服务，重启后实际桥端口可能变化。配套桥插件在稳定的回环发现端口 `43189` 发布当前地址。在设置中选择 **宿主 → DSH（自动发现 43189）** 并点击「保存并连接」。auto-connect 默认关闭，需要侧栏关闭后仍在后台重新发现时，请手动开启「侧栏关闭时也保持桥连接」。自动模式下探测连续失败后，会重新发现当前端口。手填地址保持固定，不会跟随端口变化。需要同时更新桥插件和扩展才能使用此行为。如果其他进程占用发现端口，请释放该端口，或手填当前实际桥地址。
+DSH 在回环端口 `43189` 提供发现和 WebSocket 连接。扩展设置中选择 **DSH + Claude Code / App** 可同时连接独立的 MCP 服务（`43190`）。
 
    加载或重新加载扩展本身是被动的：只有打开侧栏后，扩展才会探测本机端口并创建 WebSocket。用户已建立的健康连接可在侧栏关闭后继续用于后台审批；但连接一旦掉线或被另一浏览器替换，没有打开侧栏时就不会重连。
 

@@ -23,23 +23,23 @@ dsh 的**浏览器操作桥**：在宿主 webserver 上挂载一个 **token 认�
 
 ### Desktop 端口发现
 
-官方 DSH Desktop 使用 `--port 0` 启动 Web 服务，重启后桥端口可能变化。桥插件在 `http://127.0.0.1:43189/ext/bridge-config` 发布实际的 WebSocket 地址。在扩展设置中选择 **宿主 → DSH（自动发现 43189）** 并保存即可启用自动发现；开启 auto-connect 后，连接连续失败会重新发现当前地址。手填地址仍保持固定。
+DSH 在回环端口 `43189` 提供发现和 WebSocket 连接。扩展设置中选择 **DSH + Claude Code / App** 可同时连接独立的 MCP 服务（`43190`）。
 
-发现监听器只提供 `GET`/`HEAD /ext/bridge-config`，不返回 token，并随插件卸载关闭。WebSocket 认证和浏览器审批仍然生效。如果其他进程占用 `discoveryPort`，插件会告警并继续启动；可手填实际桥地址，或释放该端口。发现监听器不提供多个 Host 的选择界面。
+监听器仅提供发现和经认证的浏览器桥接，不代理 Host API。
 
 ## 使用
 
 远程安装器会下载一个由脚本托管的 workspace，构建插件，并将它的官方 bundle 注册到本机 dsh 的 `web` profile。该方式无需 Git，也无需提前 clone：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 cd ~/.dsh/dsh-browser && pnpm start
 ```
 
 Windows 请改用 PowerShell 安装器：
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 cd $HOME\.dsh\dsh-browser; pnpm start
 ```
 

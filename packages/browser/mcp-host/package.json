@@ -1,11 +1,12 @@
 {
-  "name": "dsh-browser-mcp",
-  "version": "0.1.20-dev.1",
+  "name": "agent-browser-mcp",
+  "version": "0.1.21-dev.1",
   "private": true,
-  "description": "Standalone MCP host for the dsh-browser Chrome/Firefox extension",
+  "description": "Standalone MCP host for agent-browser",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
+    "agent-browser-mcp": "dist/index.js",
     "dsh-browser-mcp": "dist/index.js"
   },
   "scripts": {
@@ -13,7 +14,9 @@
     "test": "vitest run",
     "selfcheck": "node scripts/selfcheck.mjs",
     "e2e-selftest": "node scripts/e2e-selftest.mjs",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "verify:shared": "node scripts/verify-shared-host.mjs"
   },
   "engines": {
     "node": ">=20"

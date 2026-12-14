@@ -239,7 +239,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // (user /browser gesture): while locked, they stay queued and are delivered
   // by activate/flush once the gate opens. See BrowserContextInjector.
   const browserContext = new BrowserContextInjector(ctx.agents, undefined, (agent) => browserCapabilityOpen(ctx, agent))
-  ctx.on('agent/created', ({ agent }) => { browserContext.activate(agent) })
+  ctx.on('agent/created', ({ agent }): undefined => { browserContext.activate(agent) })
   // Re-check the gate before every model step: a session unlocked since the
   // last step (including a subagent inheriting its parent's unlock) picks up
   // its queued snapshot here.
@@ -336,6 +336,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const listening = startDiscoveryListener({
         port: resolved.discoveryPort,
         webPort: () => ctx.webServer.port,
+        bridge: server,
         warn: (message) => { ctx.logger.warn(message) },
       })
       // Wait for an in-flight bind before disposal so HMR cannot leak a listener
@@ -343,6 +344,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return async () => {
         const listener = await listening
         if (listener !== undefined) {
+          await server.close()
           await new Promise<void>((resolve) => { listener.close(() => { resolve() }) })
         }
       }

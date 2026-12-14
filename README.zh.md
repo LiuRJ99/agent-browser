@@ -1,20 +1,14 @@
-# dsh 浏览器操作
+# agent-browser
 
 [English](README.md) | **中文**
 
 <img width="1701" height="897" alt="dsh 浏览器操作" src="https://github.com/user-attachments/assets/3b1f3a25-f962-4e02-a9ef-d23e0d01fc8e" />
 
-把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 连接到你正在使用的 Chrome 或 Firefox 标签页。模型可以读取页面内容、点击控件、填写表单、滚动与导航，同时保留登录态、会话和 Cookie。侧边栏提供对话界面。
+在同一个 Chrome 或 Firefox 扩展中使用 DSH、Claude Code 和 Claude App。打开设置，选择 **DSH + Claude Code / App** 并保存，即可分别连接两个宿主。已有安装保留原来的宿主选择。
 
-`dsh` 是由 DeepSeek AI 开发的开源、插件化 agent harness（智能体框架）。本仓库将配套的浏览器桥插件与 Chrome/Firefox MV3 扩展组成一个独立的 pnpm workspace。
+桌面桥接插件在回环端口 `43189` 提供发现和 WebSocket 服务。Claude MCP 使用 `43190`。在 macOS 和 Linux 上，使用相同配置的多个 stdio 客户端共享一个监听器，分别绑定标签页。详见 [MCP 配置与验证](packages/browser/mcp-host/README.md)。
 
-浏览器操作仍采用纯文本设计：页面会转换为结构化文本和带编号的交互元素清单，模型通过编号定位元素。dsh 0.1.1 的多模态对话走独立通道——宿主声明图片能力时，侧栏可发送 PNG、JPEG、WebP 和 GIF；浏览器工具本身仍不会截取页面截图。
-
-## DSH 0.2.0-rc.2 候选适配
-
-当前源码版本为 `0.1.20-dev.1`，配套 bridge 为 `0.0.20-dev.1`。Host 兼容范围为 `>=0.2.0-rc.2`。bridge 与扩展须使用同一 release 的配套物料。
-
-607 项测试、类型检查及 Chrome/Firefox 构建通过。运行时冒烟测试请在完整官方 npm Host 上运行 `pnpm test:smoke`，覆盖桥发现、token 认证和重启后的会话恢复。
+当前版本为 `0.1.21-dev.1`，配套 DSH 插件为 `0.0.21-dev.1`。保留 `@yuxianglin/dsh-bridge-browser` 包名和 `extensions/dsh-browser` 目录以兼容已有安装。
 
 ### 面板滚动修复
 
@@ -27,16 +21,16 @@
 macOS 与 Linux：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 Windows（PowerShell）：
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
-安装器打开 `chrome://extensions` 后，请按提示加载或重新加载 **Agent 浏览器助手**。如果 dsh 已经在运行，安装完成后请重启。前置要求、启动命令、更新方式和开发者安装详见[详细安装与使用](#详细安装与使用)。
+安装器打开 `chrome://extensions` 后，请按提示加载或重新加载 **agent-browser**。如果 dsh 已经在运行，安装完成后请重启。前置要求、启动命令、更新方式和开发者安装详见[详细安装与使用](#详细安装与使用)。
 
 > [!IMPORTANT]
 > npm 上未加 scope 的 [`dsh-browser`](https://www.npmjs.com/package/dsh-browser) 包属于另一个项目，与本仓库无关。本项目目前没有发布 npm 包，请使用上方安装器。
@@ -71,7 +65,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 ## Fork 增强特性
 
-> 本仓库为 [`Lum1104/dsh-browser`](https://github.com/Lum1104/dsh-browser) 的维护与增强分支，由 [`LiuRJ99/dsh-browser`](https://github.com/LiuRJ99/dsh-browser) 维护。在完整保留官方文本化控制与低延迟优势的基础上，针对多 Agent 协作、内存治理、多标签页并发与权限治理进行了重点增强。
+> 本仓库为 [`Lum1104/dsh-browser`](https://github.com/Lum1104/dsh-browser) 的维护与增强分支，由 [`LiuRJ99/agent-browser`](https://github.com/LiuRJ99/agent-browser) 维护。在完整保留官方文本化控制与低延迟优势的基础上，针对多 Agent 协作、内存治理、多标签页并发与权限治理进行了重点增强。
 
 ### 1. 本 Fork 安装方式
 
@@ -79,12 +73,12 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 macOS 与 Linux：
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 Windows（PowerShell）：
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
 ### 2. 多标签页协同与标签页附着（`browser_attach_tab`）
@@ -149,13 +143,13 @@ bridge 包 import，通过 stdio MCP 暴露 24 个 `browser_*` 工具。安装�
 托管安装请运行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
 ```
 
 Windows 请运行：
 
 ```powershell
-$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
 安装器会下载 `main`、构建并注册桥插件、把 Chrome 扩展构建到 `~/.dsh/browser-extension`，然后打开 `chrome://extensions`。首次安装时，请把该目录作为已解压扩展加载；更新时点击**重新加载**。如果 dsh 已在运行，请重启。
@@ -167,8 +161,8 @@ Windows 命令先下载 `install.ps1` 再执行，而不是管道给 `Invoke-Exp
 如需从源码 checkout 安装当前分支：
 
 ```sh
-git clone https://github.com/LiuRJ99/dsh-browser.git
-cd dsh-browser
+git clone https://github.com/LiuRJ99/agent-browser.git
+cd agent-browser
 ./scripts/install.sh
 ```
 

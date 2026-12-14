@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
+import { startDiscoveryListener } from '../src/discovery.ts'
 import { BridgeServer, BridgeToolError, isLoopbackAddress, messageToText, payloadCode, payloadMessage } from '../src/server.ts'
 import { BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD, BRIDGE_SESSION_PURGE_METHOD, type BridgeFrame } from '../src/protocol.ts'
 import type { BridgeEventFrame, GatewayResult } from '../src/gateway.ts'
@@ -794,4 +795,32 @@ describe('BridgeServer', () => {
     await new Promise((resolve) => { setTimeout(resolve, 80) })
     expect(frames.filter((f) => f.t === 'event').length).toBe(countBefore)
   })
+})
+
+it('serves authenticated tools directly on the Desktop discovery port without the Host Web server', async () => {
+  const h = await startBridge()
+  harnesses.push(h)
+  const listener = await startDiscoveryListener({ port: 0, webPort: () => undefined, bridge: h.bridge, warn: vi.fn() })
+  if (!listener) throw new Error('listener missing')
+  const base = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
+  try {
+    const { wsUrl } = await (await fetch(base + '/ext/bridge-config')).json() as { wsUrl: string }
+    expect(wsUrl).toBe(base.replace('http:', 'ws:') + '/ext/bridge')
+    expect((await fetch(base + '/ext/browser-control')).status).toBe(404)
+    const denied = await connect(wsUrl, 'https://example.com')
+    send(denied.ws, { t: 'hello', token: '', caps: CAPS })
+    await denied.done
+    expect(h.bridge.hasConnection()).toBe(false)
+    const client = await connect(wsUrl, EXT_ORIGIN)
+    send(client.ws, { t: 'hello', token: '', caps: CAPS })
+    await waitFor(() => client.frames.some(frame => frame.t === 'hello.ok'))
+    const result = h.bridge.requestTool('browser_snapshot', {}, new AbortController().signal)
+    await waitFor(() => client.frames.some(frame => frame.t === 'tool.call'))
+    const call = client.frames.find(frame => frame.t === 'tool.call')!
+    send(client.ws, { t: 'tool.result', id: call.id, ok: true, result: { text: 'ok' } })
+    expect(await result).toEqual({ text: 'ok' })
+  } finally {
+    await h.bridge.close()
+    await new Promise<void>(resolve => listener.close(() => resolve()))
+  }
 })

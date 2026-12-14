@@ -1,11 +1,11 @@
-# dsh-browser-mcp
+# agent-browser-mcp
 
-Standalone MCP host for the [Agent Browser Assistant](../../../extensions/dsh-browser)
+Standalone MCP host for the [agent-browser](../../../extensions/dsh-browser)
 Chrome/Firefox extension. It lets Claude Code drive the browser tab you already
 have open — with your logins, cookies, and sessions — without running the DSH
 Desktop host.
 
-This package lives in the `dsh-browser` repository and imports the wire protocol
+This package lives in the `agent-browser` repository and imports the wire protocol
 from `@yuxianglin/dsh-bridge-browser/protocol`, so the extension, the bridge
 plugin and the MCP host stay on one protocol definition and one release line.
 
@@ -14,7 +14,7 @@ same wire protocol the DSH bridge plugin uses, but the DSH Gateway/session/UI
 layers are not involved.
 
 ```
-Claude Code ──stdio MCP──► dsh-browser-mcp ──WebSocket──► Agent Browser Assistant
+Claude Code ──stdio MCP──► agent-browser-mcp ──WebSocket──► agent-browser
                                                           ├─ content script
                                                           ├─ tabs / tabGroups / debugger
                                                           └─ side panel (approval console)
@@ -23,8 +23,7 @@ Claude Code ──stdio MCP──► dsh-browser-mcp ──WebSocket──► Ag
 ## Requirements
 
 - Node.js 20 or newer.
-- Chrome 116+ or Firefox with **Agent Browser Assistant** built from the
-  `feat/standalone-mcp-host` worktree (see below).
+- Chrome 116+ or Firefox with **agent-browser** built from this repository (see below).
 - A free loopback port. The default is **43190**.
 - The extension's side panel is used for approvals and settings. It can stay
   closed after the bridge is connected, but writes to untrusted origins then
@@ -37,8 +36,8 @@ From the repository root:
 ```sh
 pnpm install
 pnpm --filter @yuxianglin/dsh-bridge-browser build   # protocol exports live in lib/
-pnpm --filter dsh-browser-mcp build
-pnpm --filter dsh-browser-mcp test
+pnpm --filter agent-browser-mcp build
+pnpm --filter agent-browser-mcp test
 ```
 
 The compiled entry point is `packages/browser/mcp-host/dist/index.js`.
@@ -52,9 +51,12 @@ node dist/index.js --port 43190 --screenshot-dir /tmp/dsh-browser-shots
 ```
 
 All diagnostics go to **stderr**; stdout is reserved for the MCP JSON-RPC
-stream. The server refuses to start if the port is already occupied, rather
-than silently picking another port (two Claude Code sessions must not race for
-the extension's single connection slot).
+stream. On macOS and Linux, clients with the same configuration share one loopback
+WebSocket server. Each stdio client has a private MCP connection over a
+user-owned Unix socket. A different configuration or unrelated service using
+the port causes startup to fail. Windows and ephemeral ports use an exclusive
+listener per process. Closing stdin releases the client. The shared listener
+stops after 500 ms without clients.
 
 ### Options
 
@@ -62,7 +64,7 @@ the extension's single connection slot).
 | --- | --- | --- | --- |
 | `--port <n>` | `DSH_MCP_PORT` | `43190` | Loopback port. `0` binds an ephemeral port (tests only). |
 | `--token <token>` | `DSH_MCP_TOKEN` / `DSH_BRIDGE_TOKEN` | none | Optional bearer token. Needed by Firefox and non-extension origins. |
-| `--screenshot-dir <path>` | `DSH_MCP_SCREENSHOT_DIR` | `<tmp>/dsh-browser-mcp-screenshots` | Where `browser_screenshot` writes PNG/JPEG files. |
+| `--screenshot-dir <path>` | `DSH_MCP_SCREENSHOT_DIR` | `<tmp>/agent-browser-mcp-screenshots` | Where `browser_screenshot` writes PNG/JPEG files. |
 | `--tool-timeout-ms <n>` | `DSH_MCP_TOOL_TIMEOUT_MS` | `90000` | Per-tool budget. |
 | `--snapshot-max-chars <n>` | `DSH_MCP_SNAPSHOT_MAX_CHARS` | `32000` | Snapshot character budget sent in `hello.ok`. Minimum 500. |
 | `--max-interactive-items <n>` | `DSH_MCP_MAX_INTERACTIVE_ITEMS` | `60` | Numbered inventory cap. |
@@ -87,7 +89,7 @@ Manual load:
 3. If the existing `~/.dsh/browser-extension` copy is loaded, disable it first.
    Two copies would both try to claim the bridge slot.
 4. Choose **Load unpacked** and select the `dist` directory above.
-5. Open the **Agent Browser Assistant** side panel and go to **Settings**.
+5. Open the **agent-browser** side panel and go to **Settings**.
 6. Set **Host** to **Claude Code MCP (127.0.0.1:43190)**. This fills the bridge
    address.
 7. Optionally enable **Keep the bridge connected without the side panel** if
@@ -96,20 +98,16 @@ Manual load:
    with `--token <secret>` and paste the same value here.
 9. Click **Save & Connect**. The panel header should show **Connected**.
 
-Auto-connect is **off by default**; existing stored values still win. Enable it
-if you want the extension to connect and keep retrying without opening the
-side panel. When enabled, a blank bridge address performs zero-config discovery
-across the local ports (DSH 43189 and the standalone MCP host 43190). If no
-local host answers, discovery retries with a 5s→60s backoff; the panel shows
-**Reconnecting…** and the service-worker console logs each retry. Host presets
-only change the address; they never toggle auto-connect. **Custom address**
-shows the manual input.
+Choose **DSH + Claude Code / App** for simultaneous connections. DSH uses
+port 43189 and the MCP connection uses 43190 with separate credentials.
+Background auto-connect remains opt-in. Saving explicitly retries a stopped
+connection. A blank DSH address never falls back to the Claude listener.
 
 ## Register with Claude Code
 
 ```sh
-claude mcp add --transport stdio dsh-browser -- \
-  node /Volumes/S790C/work/liurenjie/work/dsh-work/dsh-browser-mcp/dist/index.js
+claude mcp add --transport stdio agent-browser -- \
+  node /absolute/path/to/agent-browser/packages/browser/mcp-host/dist/index.js
 ```
 
 Or add it to a project `.mcp.json`:
@@ -117,9 +115,9 @@ Or add it to a project `.mcp.json`:
 ```json
 {
   "mcpServers": {
-    "dsh-browser": {
+    "agent-browser": {
       "command": "node",
-      "args": ["/Volumes/S790C/work/liurenjie/work/dsh-work/dsh-browser-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/agent-browser/packages/browser/mcp-host/dist/index.js"]
     }
   }
 }
@@ -134,7 +132,7 @@ claude mcp list
 ```
 
 The server exposes **24 tools**, all named `browser_*`; Claude Code will show
-them as `mcp__dsh-browser__browser_snapshot`, etc.
+them as `mcp__agent-browser__browser_snapshot`, etc.
 
 ### Suggested permissions
 
@@ -144,24 +142,24 @@ Read tools can be allowed; state-changing tools should ask:
 {
   "permissions": {
     "allow": [
-      "mcp__dsh-browser__browser_snapshot",
-      "mcp__dsh-browser__browser_get_text",
-      "mcp__dsh-browser__browser_get_table",
-      "mcp__dsh-browser__browser_list_tabs",
-      "mcp__dsh-browser__browser_wait",
-      "mcp__dsh-browser__browser_wait_for"
+      "mcp__agent-browser__browser_snapshot",
+      "mcp__agent-browser__browser_get_text",
+      "mcp__agent-browser__browser_get_table",
+      "mcp__agent-browser__browser_list_tabs",
+      "mcp__agent-browser__browser_wait",
+      "mcp__agent-browser__browser_wait_for"
     ],
     "ask": [
-      "mcp__dsh-browser__browser_click",
-      "mcp__dsh-browser__browser_type",
-      "mcp__dsh-browser__browser_press",
-      "mcp__dsh-browser__browser_navigate",
-      "mcp__dsh-browser__browser_open_tab",
-      "mcp__dsh-browser__browser_close_tab",
-      "mcp__dsh-browser__browser_follow_tab",
-      "mcp__dsh-browser__browser_attach_tab",
-      "mcp__dsh-browser__browser_upload_file",
-      "mcp__dsh-browser__browser_eval"
+      "mcp__agent-browser__browser_click",
+      "mcp__agent-browser__browser_type",
+      "mcp__agent-browser__browser_press",
+      "mcp__agent-browser__browser_navigate",
+      "mcp__agent-browser__browser_open_tab",
+      "mcp__agent-browser__browser_close_tab",
+      "mcp__agent-browser__browser_follow_tab",
+      "mcp__agent-browser__browser_attach_tab",
+      "mcp__agent-browser__browser_upload_file",
+      "mcp__agent-browser__browser_eval"
     ]
   }
 }
@@ -186,24 +184,16 @@ not origin-level, so keep the extension approval for sensitive sites.
 instructions. `browser_screenshot` writes the image to the configured
 screenshot directory and returns the path; the model sees no pixels.
 
-## Mutual exclusion with DSH
+## Connections and tab selection
 
-The extension keeps **one** WebSocket connection. It can be connected either to
-the DSH bridge plugin (the normal DSH Desktop setup) or to this standalone MCP
-host, not both:
-
-- If the standalone server is running and the extension points at it, DSH's
-  browser tools stop working until the extension reconnects to DSH.
-- If DSH is running and the extension points at DSH, this MCP host has no
-  connection; its tools return `bridge-closed`.
-- Opening a second `dsh-browser-mcp` on the same port fails with a clear
-  `PortInUseError`. Use one MCP host per extension connection.
-- A new authenticated socket replaces the previous one with close code 4000.
-  The replaced side stops reconnecting until the user opens the side panel or
-  saves settings again.
-
-Switch by changing the side panel's **Bridge address** and saving. There is no
-simultaneous DSH + standalone mode.
+Each MCP transport gets a unique client ID. The first page operation can
+bind an unclaimed active tab. Use `browser_list_tabs` and `browser_attach_tab`
+to explicitly share a tab, or `browser_open_tab` for a new one. The extension
+keeps one target per client. A tab busy with another page operation rejects
+competing calls. Closing a client releases its binding without closing the page.
+Multiple conversations multiplexed by Claude onto one MCP connection still
+share that client. Existing `dsh-browser` registrations can keep their key
+and existing tool permissions. Do not register both names for the same client.
 
 ## Approvals without a panel
 
@@ -223,81 +213,12 @@ simultaneous DSH + standalone mode.
   the first `session.*` response with `host-unavailable`; the panel then enters
   the same mode and stops retrying for that connection.
 
-## Known limitations
+## Verification
 
-- **No per-Claude-session tab isolation.** The MCP host omits `sessionId`, so all
-  Claude Code sessions and subagents share one controlled tab. `browser_attach_tab`
-  can move that shared target. Native Chrome tab groups are not created.
-- **No DSH session/history/chat.** `session.*`, `workspace.*`, `respond`, and
-  event frames are answered with `host-unavailable`; the side panel shows the
-  standalone notice instead of attempting session initialization.
-- **One extension connection.** No simultaneous DSH and standalone use.
-- **Manual extension installation.** There is no installer for this worktree;
-  load the unpacked `dist` directory yourself.
-- **MV3 keepalive must be verified.** The extension requires Chrome 116+ and
-  relies on the open WebSocket plus the `bridge-keepalive` alarm. If the service
-  worker is suspended, the boot continuation reconnects, but there can be a
-  short gap.
-- **Firefox needs a token.** `moz-extension://` origins are per-install UUIDs and
-  are not accepted as an identity boundary.
-- **Loopback zero-config trust.** Matching the DSH bridge, any Chrome extension
-  origin on this machine can connect without a token when the socket is
-  loopback. Use a dedicated browser profile or add network controls if that
-  matters; the bearer token covers Firefox and non-extension origins.
-- **Tool timeout vs approval timeout.** The default tool timeout is 90s and the
-  approval window is 60s. Long approvals may consume most of the tool budget.
-  If the Claude Code MCP client has a shorter per-tool timeout, raise it (for
-  example `MCP_TOOL_TIMEOUT=120000`) or lower `--tool-timeout-ms` accordingly.
-- **Screenshot/upload touch the host filesystem.** Screenshots are written to
-  the configured directory; uploads read absolute local paths (PNG/JPEG/WebP,
-  max 32 MiB each).
-- **Prompt injection.** Page text is untrusted. Claude Code's tool permissions
-  are not origin-aware; keep the extension's origin trust list narrow.
-- **Protocol copy.** `src/protocol.ts` is copied from dsh-browser commit
-  `372e59e`. Re-sync it if the extension's frame shapes change.
-
-## Manual end-to-end verification
-
-The implementer did **not** drive a real browser. Perform these steps manually:
-
-1. Build the MCP server and the extension worktree (commands above).
-2. Start `node dist/index.js`; confirm stderr shows the port, 24 tools, and the
-   screenshot directory. Confirm `curl http://127.0.0.1:43190/ext/bridge-config`
-   returns `{"wsUrl":"ws://127.0.0.1:43190/ext/bridge"}`.
-3. Load the unpacked **Agent Browser Assistant**, choose **Host → Claude Code
-   MCP (127.0.0.1:43190)**, save, and confirm **Connected**. Auto-connect is
-   already on for this preset.
-4. In Claude Code, confirm `/mcp` lists `dsh-browser` with 24 tools.
-5. On a test page, call `browser_snapshot`; verify the title, URL, numbered
-   elements, and the `UNTRUSTED_PAGE_CONTENT` boundary.
-6. Call `browser_click` / `browser_type`; confirm the side-panel approval
-   appears (or the origin is trusted), then verify the page changed.
-7. Test tab switching: switch tabs manually, call a tool, confirm the handoff
-   error and the panel prompt; test `browser_follow_tab` and `browser_attach_tab`.
-8. Close the side panel, call a write tool, and confirm the notification/60s
-   timeout behavior. Add a trusted origin and confirm the write succeeds
-   headless.
-9. Stop and restart the extension service worker (or reload the extension);
-   confirm auto-connect re-establishes the bridge without opening the panel.
-10. Start DSH Desktop and point the extension back at it; confirm the standalone
-    tools return `bridge-closed` while DSH owns the connection, and vice versa.
-11. Firefox: start the MCP server with `--token`, paste the token into the
-    extension, and verify the connection.
-12. Check that the token never appears in MCP logs, Claude Code transcripts, or
-    tool results.
-
-## Development notes
-
-- `src/protocol.ts` — zero-dependency frame copy from dsh-browser commit
-  `372e59e`.
-- `src/bridge-server.ts` — loopback HTTP/WS server, hello auth, single slot,
-  `tool.call`/`tool.result`, ping/pong, `rpc`/`respond` rejection.
-- `src/tools.ts` — 24 tool schemas, upload validation, screenshot persistence.
-- `src/mcp-server.ts` — MCP `tools/list` and `tools/call` handlers.
-- `src/index.ts` — CLI/config, bridge startup, stdio transport, shutdown.
-- `tests/` — protocol, bridge server, tool mapping, and MCP round-trip tests.
-
-```sh
-npm run build
-npm test
-```
+Build the bridge protocol and MCP host first. Run `npm test`, `npm run selfcheck`,
+and `npm run e2e-selftest` here. On macOS and Linux run `npm run verify:shared`
+to race two stdio clients on an ephemeral test port, verify distinct session IDs,
+close one client, confirm the other still works, and check final port release.
+The tests use simulated extension responses. To check a real setup, enable both
+connections, confirm their status independently, and compare browser_list_tabs
+with the active browser before approving any write.

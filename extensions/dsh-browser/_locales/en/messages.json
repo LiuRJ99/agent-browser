@@ -1,11 +1,11 @@
 {
   "extensionName": {
-    "message": "Agent Browser Assistant"
+    "message": "agent-browser"
   },
   "extensionDescription": {
-    "message": "A Chrome side-panel extension that lets dsh read and operate your browser directly without vision."
+    "message": "Use DSH and Claude to control browser tabs with per-client bindings and action approvals."
   },
   "actionTitle": {
-    "message": "Open Agent Browser Assistant"
+    "message": "Open agent-browser"
   }
 }

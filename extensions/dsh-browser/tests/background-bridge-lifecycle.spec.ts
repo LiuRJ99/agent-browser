@@ -15,7 +15,7 @@ class FakeWebSocket extends EventTarget {
     FakeWebSocket.instances.push(this)
   }
 
-  send(): void {}
+  send(_data: string): void {}
 
   open(): void {
     this.readyState = FakeWebSocket.OPEN
@@ -316,19 +316,19 @@ describe('background bridge lifecycle', () => {
     }
     await flush()
 
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
     expect(FakeWebSocket.instances).toHaveLength(0)
 
     await vi.advanceTimersByTimeAsync(4_999)
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
 
     await vi.advanceTimersByTimeAsync(1)
     await flush()
-    expect(fetchMock).toHaveBeenCalledTimes(12)
+    expect(fetchMock).toHaveBeenCalledTimes(10)
 
     await vi.advanceTimersByTimeAsync(10_000)
     await flush()
-    expect(fetchMock).toHaveBeenCalledTimes(18)
+    expect(fetchMock).toHaveBeenCalledTimes(15)
   })
 
   it('auto-connect reconnects after a transient socket loss without a panel', async () => {
@@ -430,5 +430,89 @@ describe('background bridge lifecycle', () => {
     chromeMock.onConnect.emit(reopened.port)
     await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(2) })
     expect(FakeWebSocket.instances[1]!.url).toBe('ws://127.0.0.1:3081/ext/bridge')
+  })
+})
+
+describe('host isolation', () => {
+  const mcp = 'ws://127.0.0.1:43190/ext/bridge'
+  const dsh = 'ws://127.0.0.1:43189/ext/bridge'
+  const tick = () => vi.advanceTimersByTimeAsync(0)
+  async function handshake(socket: FakeWebSocket) {
+    socket.open()
+    await tick()
+    socket.receive({ t: 'hello.ok', caps: { textOnly: true, snapshotMaxChars: 32000,
+      maxInteractiveItems: 60, gateway: socket.url === dsh } })
+    await tick()
+  }
+
+  it('never discovers Claude for DSH and retries an explicit save after a replacement', async () => {
+    vi.useFakeTimers()
+    const mock = mockChrome()
+    let online = false
+    const ports: string[] = []
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const port = new URL(input).port
+      ports.push(port)
+      return online && port === '43189' ? Response.json({ wsUrl: dsh }) : Response.json({ wsUrl: mcp })
+    })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    mock.onConnect.emit(panel.port)
+    await tick()
+    expect(ports).not.toContain('43190')
+    expect(FakeWebSocket.instances).toHaveLength(0)
+    online = true
+    const save = () => panel.onMessage.emit({ type: 'settings', settings: { bridgeUrl: '', bridgeHost: 'dsh' } })
+    save()
+    await tick()
+    await handshake(FakeWebSocket.instances[0]!)
+    FakeWebSocket.instances[0]!.close(4000)
+    await tick()
+    save()
+    await tick()
+    expect(FakeWebSocket.instances.map(s => s.url)).toEqual([dsh, dsh])
+  })
+
+  it('keeps DSH and Claude independent through simultaneous calls, approvals and disconnect', async () => {
+    vi.useFakeTimers()
+    const mock = mockChrome({ settings: { bridgeHost: 'both', bridgeUrl: '' } })
+    vi.stubGlobal('fetch', async (input: string | URL) => Response.json({ wsUrl: new URL(input).port === '43189' ? dsh : mcp }))
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    mock.onConnect.emit(panel.port)
+    await tick()
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    const a = FakeWebSocket.instances.find(s => s.url === dsh)!
+    const b = FakeWebSocket.instances.find(s => s.url === mcp)!
+    await handshake(a)
+    await handshake(b)
+    const sendA = vi.spyOn(a, 'send')
+    const sendB = vi.spyOn(b, 'send')
+    const call = { t: 'tool.call', id: 'same', name: 'browser_list_tabs', args: {}, expiresAt: Date.now() + 5000 }
+    a.receive({ ...call, sessionId: 'dsh-client' })
+    b.receive({ ...call, sessionId: 'one' })
+    await tick()
+    for (const spy of [sendA, sendB]) {
+      expect(spy).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(spy.mock.calls[0]![0]))).toMatchObject({ t: 'tool.result', id: 'same', ok: true })
+    }
+    b.receive({ ...call, id: 'attach', sessionId: 'one', name: 'browser_attach_tab', args: { tabId: 42 } })
+    await tick()
+    const request = vi.mocked(panel.port.postMessage).mock.calls.map(([msg]) => msg).find(msg => msg.type === 'approval.request')
+    expect(request.request.sessionId).toBe('mcp:one')
+    a.close()
+    await tick()
+    panel.onMessage.emit({ type: 'approval.response', id: request.request.id, decision: 'allow-once' })
+    await tick()
+    expect(JSON.parse(String(sendB.mock.calls.at(-1)![0]))).toMatchObject({ id: 'attach', ok: true })
+    expect(b.readyState).toBe(FakeWebSocket.OPEN)
+    expect(panel.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      hosts: expect.objectContaining({ mcp: 'connected', targets: [{ client: 'mcp:one', tabId: 42 }] }),
+    }))
+    b.receive({ t: 'event', frame: { method: 'mcp.session.closed', rpcId: '1', payload: { sessionId: 'one' } } })
+    await tick()
+    expect(vi.mocked(panel.port.postMessage).mock.calls.at(-1)![0].hosts.targets).toEqual([])
   })
 })

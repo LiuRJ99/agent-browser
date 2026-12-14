@@ -2985,3 +2985,7 @@ textarea:focus-visible {
     animation: none;
   }
 }
+
+.host-status { display: grid; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.host-status.compact { padding: 4px 14px 8px; }
+.host-status span { display: flex; align-items: center; gap: 7px; }

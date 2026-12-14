@@ -9,8 +9,8 @@
 /** Default standalone MCP host address. */
 export const MCP_BRIDGE_URL = 'ws://127.0.0.1:43190/ext/bridge'
 
-/** The three settings presets. */
-export type BridgeHostMode = 'dsh' | 'mcp' | 'custom'
+/** The available settings presets. */
+export type BridgeHostMode = 'dsh' | 'mcp' | 'both' | 'custom'
 
 /**
  * Detect which preset an existing bridgeUrl belongs to.
@@ -55,7 +55,7 @@ export function bridgeHostSelection(
   mode: BridgeHostMode,
   current: { bridgeUrl: string; autoConnect: boolean },
 ): BridgeHostSelection {
-  if (mode === 'dsh') return { bridgeUrl: '', autoConnect: current.autoConnect }
+  if (mode === 'dsh' || mode === 'both') return { bridgeUrl: '', autoConnect: current.autoConnect }
   if (mode === 'mcp') return { bridgeUrl: MCP_BRIDGE_URL, autoConnect: current.autoConnect }
   return { bridgeUrl: current.bridgeUrl, autoConnect: current.autoConnect }
 }

@@ -23,9 +23,11 @@ jobs:
       - name: Install into a fresh store
         run: pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/dsh-pnpm-store"
       - run: pnpm run check:runtime
+      - run: pnpm --filter @yuxianglin/dsh-bridge-browser run build
       - run: pnpm run typecheck
       - run: pnpm run test
       - run: pnpm run build
+      - run: pnpm --filter agent-browser-mcp run verify:shared
       - name: Install the complete official npm Host
         run: |
           DSH_VERSION=$(node -p "require('./package.json').dependencies['@deepseek-ai/dsh']")

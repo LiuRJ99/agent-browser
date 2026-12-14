@@ -6,6 +6,7 @@
  * existing `UNTRUSTED_PAGE_CONTENT` boundary.
  */
 
+import { randomUUID } from 'node:crypto'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
@@ -24,11 +25,13 @@ import {
 
 /** Build the MCP server bound to one bridge server. */
 export function createMcpServer(bridge: StandaloneBridgeServer, config: Config): Server {
+  const sessionId = randomUUID()
   const server = new Server(
-    { name: 'dsh-browser-mcp', version: '0.1.0' },
+    { name: 'agent-browser-mcp', version: '0.1.21-dev.1' },
     { capabilities: { tools: {} } },
   )
 
+  server.onclose = () => bridge.releaseSession(sessionId)
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...TOOL_DEFINITIONS],
   }))
@@ -41,7 +44,7 @@ export function createMcpServer(bridge: StandaloneBridgeServer, config: Config):
     }
     try {
       const prepared = await prepareToolArgs(name, args)
-      const result = await bridge.requestTool(name, prepared, extra.signal, config.toolTimeoutMs)
+      const result = await bridge.requestTool(name, prepared, extra.signal, config.toolTimeoutMs, sessionId)
       const text = await mapToolResult(name, result, config.screenshotDir, prepared)
       return { content: [{ type: 'text', text }] }
     } catch (error: unknown) {

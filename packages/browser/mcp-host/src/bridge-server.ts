@@ -1,7 +1,7 @@
 /**
  * Standalone bridge server for the dsh-browser extension.
  *
- * This is the server half of the wire contract copied from dsh-browser's
+ * This is the server half of the wire contract imported from dsh-browser's
  * `protocol.ts`. The extension dials in; this process answers `hello`, sends
  * `tool.call` frames, and waits for `tool.result`. No DSH host is involved.
  *
@@ -70,7 +70,7 @@ export class BridgeToolError extends Error {
 export class PortInUseError extends Error {
   constructor(readonly port: number) {
     super(
-      `Port ${port} is already in use. Another dsh-browser-mcp instance (or another process) owns it. `
+      `Port ${port} is already in use. Another agent-browser-mcp instance (or another process) owns it. `
       + 'Stop that process or start this one with --port <n>; the extension bridge URL must match.',
     )
     this.name = 'PortInUseError'
@@ -181,6 +181,7 @@ export class StandaloneBridgeServer {
     args: Record<string, unknown>,
     signal: AbortSignal,
     timeoutMs: number = this.options.toolTimeoutMs,
+    sessionId?: string,
   ): Promise<unknown> {
     const connection = this.current
     if (connection === null) {
@@ -213,18 +214,26 @@ export class StandaloneBridgeServer {
         cancel(new BridgeToolError('timeout', `browser action "${name}" timed out after ${timeoutMs}ms`))
       }, timeoutMs)
       signal.addEventListener('abort', onAbort, { once: true })
-      this.pendingTools.set(id, { resolve, reject, timer })
+      this.pendingTools.set(id, { resolve: result => settle(undefined, result), reject: error => settle(error), timer })
       connection.ws.send(JSON.stringify({
         t: 'tool.call',
         id,
         name,
         args,
         expiresAt,
+        ...(sessionId ? { sessionId } : {}),
       } satisfies BridgeFrame), (error) => {
         if (error !== undefined && error !== null) {
           settle(new BridgeToolError('bridge-closed', `bridge socket failed before delivery: ${error.message}`))
         }
       })
+    })
+  }
+
+  releaseSession(sessionId: string): void {
+    if (this.current) sendFrame(this.current.ws, {
+      t: 'event',
+      frame: { rpcId: randomUUID(), method: 'mcp.session.closed', payload: { sessionId } },
     })
   }
 

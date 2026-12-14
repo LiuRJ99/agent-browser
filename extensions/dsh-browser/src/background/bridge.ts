@@ -41,6 +41,7 @@ const REDISCOVER_AFTER_FAILURES = 3
  * Owns one WebSocket connection generation and the reconnect loop.
  */
 export class BridgeClient {
+  failure: 'replaced' | 'auth' | 'handshake' | 'unavailable' | '401' | '403' | undefined
   private ws: WebSocket | null = null
   private attempt = 0
   private running = false
@@ -69,6 +70,7 @@ export class BridgeClient {
    */
   start(url: string, token: string): void {
     this.stop()
+    this.failure = undefined
     this.url = url
     this.token = token
     this.running = true
@@ -140,13 +142,23 @@ export class BridgeClient {
       }
 
       probeFailures = 0
-      const socket = new WebSocket(this.url)
+      let socket: WebSocket
+      try { socket = new WebSocket(this.url) } catch {
+        this.failure = 'unavailable'
+        this.running = false
+        this.emitState('stopped')
+        return
+      }
+      this.failure = 'handshake'
       this.ws = socket
       // A replacement is an ownership handoff, not a transient transport
       // failure. Yield permanently so two open profiles cannot reconnect in a
       // tight loop and repeatedly evict one another.
       socket.addEventListener('close', (event) => {
-        if (event.code !== 4000 || this.ws !== socket || !this.running) return
+        if (this.ws !== socket || !this.running) return
+        if (event.code === 4002) this.failure = 'auth'
+        if (event.code !== 4000) return
+        this.failure = 'replaced'
         this.running = false
         this.clearAckTimer()
         this.ws = null
@@ -178,10 +190,12 @@ export class BridgeClient {
       let authed = false
       const accepted = await new Promise<boolean>((resolve) => {
         const onMessage = (event: MessageEvent): void => {
+          if (generation !== this.generation || this.ws !== socket || !this.running) return
           const frame = parseBridgeFrame(String(event.data))
           if (frame === undefined) return
           if (!authed) {
             if (frame.t === 'hello.ok') {
+              this.failure = undefined
               authed = true
               this.clearAckTimer()
               resolve(true)
@@ -199,12 +213,13 @@ export class BridgeClient {
         }
         socket.addEventListener('message', onMessage)
         socket.addEventListener('close', () => {
-          this.clearAckTimer()
+          if (generation === this.generation) this.clearAckTimer()
           resolve(false)
         }, { once: true })
         this.ackTimer = setTimeout(() => resolve(false), HELLO_ACK_TIMEOUT_MS)
       })
-      if (!accepted || !this.running || generation !== this.generation) {
+      if (generation !== this.generation) return
+      if (!accepted || !this.running) {
         await this.fail(socket)
         continue
       }

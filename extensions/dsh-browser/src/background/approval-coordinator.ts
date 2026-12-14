@@ -63,6 +63,12 @@ export class ApprovalCoordinator {
     this.settle(id, { status: 'decision', decision })
   }
 
+  cancelAnonymous(): void {
+    for (const { request } of this.pending.values()) {
+      if (request.sessionId === undefined) this.settle(request.id, { status: 'cancelled' })
+    }
+  }
+
   cancelAll(sessionId?: string): void {
     for (const [id, pending] of [...this.pending.entries()]) {
       if (sessionId === undefined || pending.request.sessionId === sessionId) {

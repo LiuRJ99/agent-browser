@@ -42,6 +42,7 @@ import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import { bindOpenedTabAffinity } from './open-tab-binding.ts'
 import { SessionTabGroups } from './session-tab-groups.ts'
+import { bridgeHostMode, MCP_BRIDGE_URL, type BridgeHostMode } from '../panel/bridge-host.ts'
 import { BridgeClient, type BridgeState } from './bridge.ts'
 import { discoveryRetryDelay } from './discovery-retry.ts'
 import { BridgeRpcError, createRpc } from './rpc.ts'
@@ -89,6 +90,8 @@ const TRUSTED_ORIGINS_VERSION = 1 as const
 
 /** User settings persisted in chrome.storage.local. */
 export interface Settings {
+  bridgeHost?: BridgeHostMode
+  mcpToken?: string
   bridgeUrl: string
   token: string
   /**
@@ -129,9 +132,9 @@ const SETTINGS_DEFAULTS: Settings = {
  * - dsh web（CLI）默认 3080，端口被占时依次回退 3081 / 3090；
  * - 官方 DSH Desktop 使用 `--port 0`；桥插件在 43189 发布当前实际桥地址；
  * - 14389 为历史桌面应用端口，保留兼容旧版；
- * - 43190 是独立 `dsh-browser-mcp` 宿主的默认端口（无 DSH 时使用）。
+ * - 独立 MCP 只通过显式选择连接。
  */
-const DISCOVERY_PORTS = [3080, 3081, 3090, 14389, 43189, 43190]
+const DISCOVERY_PORTS = [43189, 3080, 3081, 3090, 14389]
 const LEGACY_LOCAL_URL = 'ws://127.0.0.1:3080'
 
 /** 探测本机 dsh 的桥地址：fetch /ext/bridge-config 直到成功。 */
@@ -145,7 +148,10 @@ async function discoverBridge(shouldContinue: () => boolean = () => true): Promi
       if (!shouldContinue()) return undefined
       if (!response.ok) continue
       const body = await response.json() as { wsUrl?: unknown }
-      if (typeof body.wsUrl === 'string' && body.wsUrl.startsWith('ws://')) return body.wsUrl
+      if (typeof body.wsUrl !== 'string') continue
+      const target = new URL(body.wsUrl)
+      if (target.protocol === 'ws:' && target.hostname === '127.0.0.1' && target.port !== '43190'
+        && target.pathname === BRIDGE_PATH && !target.username && !target.password && !target.search && !target.hash) return body.wsUrl
     } catch {
       // 该端口没有 dsh 或未挂桥：试下一个。
     }
@@ -154,7 +160,8 @@ async function discoverBridge(shouldContinue: () => boolean = () => true): Promi
 }
 
 /** Avoid opening a noisy loopback WebSocket until the local bridge responds. */
-async function probeBridge(url: string): Promise<boolean> {
+async function probeBridge(url: string, client: BridgeClient): Promise<boolean> {
+  client.failure = 'unavailable'
   try {
     const target = new URL(url)
     if (target.hostname !== '127.0.0.1') return true
@@ -163,7 +170,10 @@ async function probeBridge(url: string): Promise<boolean> {
     target.search = ''
     target.hash = ''
     const response = await fetch(target, { signal: AbortSignal.timeout(1_500) })
-    if (!response.ok) return false
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) client.failure = response.status === 401 ? '401' : '403'
+      return false
+    }
     const body = await response.json() as { wsUrl?: unknown }
     return typeof body.wsUrl === 'string' && body.wsUrl.startsWith('ws://')
   } catch {
@@ -181,6 +191,30 @@ type StoredTabAffinity =
 let settings: Settings = { ...SETTINGS_DEFAULTS }
 let caps: BridgeCaps | null = null
 let bridge: BridgeClient | null = null
+let secondary: BridgeClient | null = null
+let secondaryCaps: BridgeCaps | null = null
+
+function selectedHost(): BridgeHostMode {
+  return settings.bridgeHost ?? bridgeHostMode(settings.bridgeUrl)
+}
+
+export interface HostStatus {
+  mode: BridgeHostMode
+  failure?: BridgeClient['failure']
+  mcp?: BridgeState
+  mcpFailure?: BridgeClient['failure']
+  targets: { client: string; tabId: number }[]
+}
+
+function hostStatus(): HostStatus {
+  return {
+    mode: selectedHost(),
+    failure: bridge?.failure ?? (bridge === null && discoveryRetryAttempt ? 'unavailable' : undefined),
+    mcp: secondary?.state,
+    mcpFailure: secondary?.failure,
+    targets: [...mcpTargets].map(([sid, tabId]) => ({ client: sid.slice(-8), tabId })),
+  }
+}
 let rpc: ReturnType<typeof createRpc> | null = null
 const panelPorts = new Set<chrome.runtime.Port>()
 const BRIDGE_KEEPALIVE_ALARM = 'bridge-keepalive'
@@ -214,12 +248,16 @@ const recentSession = new RecentSessionTracker({
   },
 })
 /** Ephemeral allowlist: cleared when the last side panel closes or this worker restarts. */
-const sessionTrustedActionOrigins = new Set<string>()
+const sessionTrustedActionOrigins = new Map<string | symbol, Set<string>>()
 /** Session-scoped grants for advanced browser capabilities. */
 const sessionAdvancedPermissions = new Map<string | symbol, Set<AdvancedBrowserPermission>>()
 const DEFAULT_ADVANCED_PERMISSION_SESSION = Symbol('default-advanced-permissions')
 /** Tool calls that can still be withdrawn by a bridge `tool.cancel` frame. */
-const activeToolCalls = new Map<string, AbortController>()
+const activeToolCalls = new Map<BridgeClient, Map<string, AbortController>>()
+const mcpTargets = new Map<string, number>()
+const mcpMissing = new Set<string>()
+const tabOperations = new Set<number>()
+const snapshotOwners = new Map<number, string | undefined>()
 let lastPersistedAffinity: string | undefined
 let affinityPersistence = Promise.resolve()
 /** Serialize settings writes so concurrent trust decisions cannot overwrite each other. */
@@ -333,7 +371,7 @@ const settingsReady = loadSettings().then((loaded) => {
 
 /**
  * Auto-connect is opt-in. When enabled, a blank bridgeUrl means zero-config
- * discovery (DSH 43189 / standalone MCP 43190); a configured URL pins the
+ * discovery (DSH only); a configured URL pins the
  * target. When disabled, only an open side panel starts the bridge.
  */
 function autoConnectActive(): boolean {
@@ -388,7 +426,7 @@ function disarmBridgeKeepalive(): void {
 }
 
 function broadcastStatus(): void {
-  const payload = { type: 'status', state: currentBridgeState(), caps }
+  const payload = { type: 'status', state: currentBridgeState(), caps, hosts: hostStatus() }
   for (const port of panelPorts) {
     try { port.postMessage(payload) } catch { /* port already closed */ }
   }
@@ -560,11 +598,11 @@ function notifyApproval(request: ApprovalRequest, _windowId: number): void {
   const copy = getUiLocale() === 'zh'
     ? {
         title: '浏览器操作等待确认',
-        message: '点击通知打开 Agent 浏览器助手，并在 60 秒内确认或拒绝。',
+        message: '点击通知打开 agent-browser，并在 60 秒内确认或拒绝。',
       }
     : {
         title: 'Browser action awaiting approval',
-        message: 'Click to open Agent Browser Assistant, then allow or deny within 60 seconds.',
+        message: 'Click to open agent-browser, then allow or deny within 60 seconds.',
       }
   void Promise.resolve(chrome.notifications.create(approvalNotificationId(request.id), {
     type: 'basic',
@@ -687,7 +725,7 @@ function cancelTabAffinityWork(): void {
       cancelPendingApprovals(focused)
     }
   } else {
-    cancelPendingApprovals()
+    approvals.cancelAnonymous()
   }
 }
 
@@ -1087,9 +1125,11 @@ async function authorizeToolCall(
     && hasAdvancedSessionPermission(prompt.advancedPermission, effectiveSessionId)) {
     return 'approved'
   }
+  const permissionKey = advancedPermissionSessionKey(effectiveSessionId)
+  const trusted = sessionTrustedActionOrigins.get(permissionKey) ?? new Set<string>()
   if (actionCoveredByTrustedOrigins(
     prompt,
-    sessionTrustedActionOrigins,
+    trusted,
     settings.trustedActionOrigins,
   )) {
     return 'approved'
@@ -1108,7 +1148,8 @@ async function authorizeToolCall(
       return 'approved'
     }
     if (prompt.canTrust && prompt.origins.length === 1) {
-      sessionTrustedActionOrigins.add(prompt.origins[0]!)
+      trusted.add(prompt.origins[0]!)
+      sessionTrustedActionOrigins.set(permissionKey, trusted)
       return 'approved'
     }
   }
@@ -1228,6 +1269,7 @@ async function handleAttachTabCall(
   call: ToolCall,
   signal: AbortSignal,
   commitAction?: () => void,
+  bind?: (tab: chrome.tabs.Tab) => void,
 ): Promise<ToolAnswer> {
   const rawId = call.args.tabId
   const tabId = typeof rawId === 'number' && Number.isInteger(rawId) && rawId > 0 ? rawId : undefined
@@ -1260,19 +1302,17 @@ async function handleAttachTabCall(
     if ((currentTab.url ?? '') !== (targetTab.url ?? '')) {
       return { ok: false, error: { code: 'content-unavailable', message: 'The selected tab changed while approval was pending. Call browser_list_tabs again before retrying.' } }
     }
-    const sid = effectiveSessionId ?? 'default'
+    if (signal.aborted) return { ok: false, error: { code: 'bridge-closed', message: 'Cancelled' } }
     commitAction?.()
-    const previous = tabAffinity.attachSessionTab(sid, summarizeTab(currentTab) ?? summary)
-    // An anonymous caller (control route / standalone MCP host) has no panel
-    // session to associate with this binding. attachSessionTab would make the
-    // synthetic 'default' id the focused session; later approvals would then
-    // carry a session the panel cannot load and the dialog would stay hidden.
-    // Keep the tab binding, but leave the focused session empty.
-    if (call.sessionId === undefined) tabAffinity.restoreFocusedSession(null)
-    removeOrphanBlankTab(previous, tabId)
-    resetTabSnapshot(tabId)
-    persistTabAffinity()
-    broadcastTabAffinity()
+    if (bind) bind(currentTab)
+    else {
+      const previous = tabAffinity.attachSessionTab(effectiveSessionId ?? 'default', summarizeTab(currentTab) ?? summary)
+      if (call.sessionId === undefined) tabAffinity.restoreFocusedSession(null)
+      removeOrphanBlankTab(previous, tabId)
+      resetTabSnapshot(tabId)
+      persistTabAffinity()
+      broadcastTabAffinity()
+    }
     return {
       ok: true,
       result: {
@@ -1284,53 +1324,120 @@ async function handleAttachTabCall(
   }
 }
 
-/** Route one tool.call frame to the user-approved controlled tab. */
-function routeToolCall(call: ToolCall): void {
-  if (bridge === null) return
-  recentSession.remember(call.sessionId)
-  const groupSessionId = call.groupSessionId ?? call.sessionId
-  if (call.groupTitle !== undefined) void sessionTabGroups.rememberTitle(groupSessionId, call.groupTitle)
-  activeToolCalls.get(call.id)?.abort()
+function clearHostPermissions(mcp: boolean): void {
+  for (const map of [sessionAdvancedPermissions, sessionTrustedActionOrigins]) {
+    for (const key of map.keys()) {
+      if ((typeof key === 'string' && key.startsWith('mcp:')) === mcp) map.delete(key)
+    }
+  }
+  if (mcp) {
+    mcpTargets.clear()
+    mcpMissing.clear()
+  }
+}
+
+function handleMcpFrame(client: BridgeClient, frame: ServerFrame): void {
+  if (frame.t === 'tool.call') {
+    const sessionId = 'mcp:' + (frame.sessionId ?? 'legacy')
+    routeToolCall({ ...frame, sessionId }, client, client === secondary ? secondaryCaps : caps, sessionId)
+  } else if (frame.t === 'tool.cancel') cancelToolCall(frame.id, client)
+  else if (frame.t === 'event' && frame.frame.method === 'mcp.session.closed') {
+    const id = (frame.frame.payload as { sessionId?: unknown } | null)?.sessionId
+    if (typeof id !== 'string') return
+    const sid = 'mcp:' + id
+    mcpTargets.delete(sid)
+    mcpMissing.delete(sid)
+    sessionAdvancedPermissions.delete(sid)
+    sessionTrustedActionOrigins.delete(sid)
+    cancelPendingApprovals(sid)
+    broadcastStatus()
+  }
+}
+
+function ensureSecondary(retry = false): void {
+  if (selectedHost() !== 'both' || !bridgeShouldRun() || (secondary && (!retry || secondary.state !== 'stopped'))) return
+  secondary?.stop()
+  const client: BridgeClient = new BridgeClient({
+    onStateChange(state) {
+      if (state !== 'connected') {
+        cancelAllToolCalls(client)
+        clearHostPermissions(true)
+        secondaryCaps = null
+      }
+      broadcastStatus()
+    },
+    onHelloOk(next) {
+      if (next.gateway !== false) {
+        client.failure = 'handshake'
+        client.stop()
+      } else secondaryCaps = next
+    },
+    onFrame(frame) {
+      if (client === secondary && secondaryCaps) handleMcpFrame(client, frame)
+    },
+  }, url => probeBridge(url, client), bridgeShouldRun)
+  secondary = client
+  client.start(MCP_BRIDGE_URL, settings.mcpToken ?? '')
+}
+
+function bindMcp(sid: string, tab: chrome.tabs.Tab): boolean {
+  if (tab.id === undefined || summarizeTab(tab) === null) return false
+  mcpTargets.set(sid, tab.id)
+  mcpMissing.delete(sid)
+  resetTabSnapshot(tab.id)
+  broadcastStatus()
+  return true
+}
+
+async function resolveMcpTab(sid: string, signal: AbortSignal): Promise<chrome.tabs.Tab | ToolAnswer> {
+  await affinityReady
+  const unavailable: ToolAnswer = { ok: false, error: { code: 'content-unavailable',
+    message: 'Select a tab with browser_attach_tab or open a new tab for this Claude client.' } }
+  if (mcpMissing.has(sid) || signal.aborted) return unavailable
+  let id = mcpTargets.get(sid)
+  if (id === undefined) {
+    const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+    if (signal.aborted || active?.id === undefined) return unavailable
+    id = mcpTargets.get(sid)
+    if (id === undefined) {
+      if (tabAffinity.sessionIdsForTab(active.id).length || tabAffinity.snapshot().controlled?.tabId === active.id
+        || [...mcpTargets.values()].includes(active.id) || !bindMcp(sid, active)) return unavailable
+      id = active.id
+    }
+  }
+  const tab = await chrome.tabs.get(id).catch(() => undefined)
+  return tab && summarizeTab(tab) && mcpTargets.get(sid) === id ? tab : unavailable
+}
+
+/** One page execution at a time, including approval and document revalidation. */
+async function withTab(tabId: number | undefined, sessionId: string | undefined, run: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
+  if (tabId === undefined) return run()
+  if (tabOperations.has(tabId)) return { ok: false, error: { code: 'action-failed', message: 'Tab is busy. Retry after the current operation.' } }
+  tabOperations.add(tabId)
+  if (snapshotOwners.has(tabId) && snapshotOwners.get(tabId) !== sessionId) resetTabSnapshot(tabId)
+  snapshotOwners.set(tabId, sessionId)
+  try { return await run() } finally { tabOperations.delete(tabId) }
+}
+
+/** Route one tool.call frame back to the exact connection that dispatched it. */
+function routeToolCall(call: ToolCall, owner: BridgeClient, caps: BridgeCaps | null, mcpId?: string): void {
+  if (!mcpId) recentSession.remember(call.sessionId)
+  const groupSessionId = mcpId ? undefined : call.groupSessionId ?? call.sessionId
+  if (!mcpId && call.groupTitle !== undefined) void sessionTabGroups.rememberTitle(groupSessionId, call.groupTitle)
+  let calls = activeToolCalls.get(owner)
+  if (!calls) activeToolCalls.set(owner, calls = new Map())
+  calls.get(call.id)?.abort()
   const controller = new AbortController()
-  activeToolCalls.set(call.id, controller)
+  calls.set(call.id, controller)
+  const allowed = (id: number): boolean => !controller.signal.aborted && (mcpId
+    ? mcpTargets.get(mcpId) === id
+    : tabAffinity.allowsTarget(id, call.sessionId))
   let committed = false
   const commitAction = (): void => { committed = true }
   const expiryTimer = call.expiresAt === undefined
     ? undefined
     : setTimeout(() => { if (!committed) controller.abort() }, Math.max(0, call.expiresAt - Date.now()))
 
-  if (call.name === 'browser_attach_tab') {
-    const owner = bridge
-    void handleAttachTabCall(call, controller.signal, commitAction).then((answer) => {
-      if (activeToolCalls.get(call.id) !== controller || bridge !== owner) return
-      if (controller.signal.aborted) {
-        owner.send({
-          t: 'tool.result',
-          id: call.id,
-          ok: false,
-          error: { code: 'action-failed', message: 'Tool call was cancelled' },
-        })
-        return
-      }
-      owner.send(answer.ok
-        ? { t: 'tool.result', id: call.id, ok: true, result: answer.result }
-        : { t: 'tool.result', id: call.id, ok: false, error: answer.error! })
-    }, (error: unknown) => {
-      if (activeToolCalls.get(call.id) !== controller || bridge !== owner) return
-      owner.send({
-        t: 'tool.result',
-        id: call.id,
-        ok: false,
-        error: { code: 'internal', message: error instanceof Error ? error.message : String(error) },
-      })
-    }).finally(() => {
-      if (expiryTimer !== undefined) clearTimeout(expiryTimer)
-      if (activeToolCalls.get(call.id) === controller) activeToolCalls.delete(call.id)
-    })
-    return
-  }
-
-  const owner = bridge
   const budget = caps === null
     ? undefined
     : { maxItems: caps.maxInteractiveItems, maxChars: caps.snapshotMaxChars }
@@ -1341,7 +1448,7 @@ function routeToolCall(call: ToolCall): void {
     if (windowId === undefined) {
       try { windowId = (await chrome.windows.getLastFocused()).id } catch { /* approval will fail closed */ }
     }
-    const controlledTabId = call.sessionId === undefined
+    const controlledTabId = mcpId ? mcpTargets.get(mcpId) : call.sessionId === undefined
       ? affinity.controlled?.tabId
       : tabAffinity.getSessionTab(call.sessionId)?.tabId
     const group = call.name === 'browser_list_tabs' ? await sessionTabGroups.get(groupSessionId) : undefined
@@ -1349,7 +1456,10 @@ function routeToolCall(call: ToolCall): void {
       unrestrictedAccess: false,
       ...(controlledTabId === undefined ? {} : { controlledTabId }),
       ...(group === undefined ? {} : { sessionGroupId: group.id }),
-      followTab: (tab) => followSelectedTab(tab, call.sessionId),
+      followTab: (tab) => {
+        if (!mcpId) return followSelectedTab(tab, call.sessionId)
+        if (!bindMcp(mcpId, tab)) throw new Error('Cannot control this tab')
+      },
       commitAction,
     }
     return dispatchToolCall(
@@ -1370,7 +1480,7 @@ function routeToolCall(call: ToolCall): void {
    */
   const sendResult = (operation: Promise<ToolAnswer>): void => {
     void operation.then((answer) => {
-      if (activeToolCalls.get(call.id) !== controller || bridge !== owner) return
+      if (calls.get(call.id) !== controller) return
       if (controller.signal.aborted) {
         owner.send({ t: 'tool.result', id: call.id, ok: false, error: { code: 'action-failed', message: 'Tool call was cancelled' } })
         return
@@ -1379,7 +1489,7 @@ function routeToolCall(call: ToolCall): void {
         ? { t: 'tool.result', id: call.id, ok: true, result: answer.result }
         : { t: 'tool.result', id: call.id, ok: false, error: answer.error! })
     }, (error: unknown) => {
-      if (activeToolCalls.get(call.id) !== controller || bridge !== owner) return
+      if (calls.get(call.id) !== controller) return
       owner.send({
         t: 'tool.result',
         id: call.id,
@@ -1388,18 +1498,23 @@ function routeToolCall(call: ToolCall): void {
       })
     }).finally(() => {
       if (expiryTimer !== undefined) clearTimeout(expiryTimer)
-      if (activeToolCalls.get(call.id) === controller) activeToolCalls.delete(call.id)
+      if (calls.get(call.id) === controller) calls.delete(call.id)
     })
   }
 
   // These branches intentionally precede resolveToolTab: neither operation
   // should ever be handed to the page content script, even for bound sessions.
   if (isTabManagementTool(call.name)) {
-    sendResult(managementDispatch())
+    sendResult(withTab(typeof call.args.tabId === 'number' ? call.args.tabId : undefined, call.sessionId, managementDispatch))
+    return
+  }
+  if (call.name === 'browser_attach_tab') {
+    sendResult(withTab(typeof call.args.tabId === 'number' ? call.args.tabId : undefined, call.sessionId,
+      () => handleAttachTabCall(call, controller.signal, commitAction, mcpId ? tab => { bindMcp(mcpId, tab) } : undefined)))
     return
   }
   if (call.name === 'browser_open_tab') {
-    const openCall = sessionTabGroups.available && call.sessionId?.trim() && call.args.active === undefined
+    const openCall = !mcpId && sessionTabGroups.available && call.sessionId?.trim() && call.args.active === undefined
       ? { ...call, args: { ...call.args, active: false } }
       : call
     sendResult(resolveOpenTabWindow(call.sessionId, groupSessionId).then((target) => 'ok' in target
@@ -1411,32 +1526,36 @@ function routeToolCall(call: ToolCall): void {
           budget,
           (prompt) => authorizeToolCall(prompt, controller.signal, target.windowId, call.sessionId),
           controller.signal,
-          (tab) => bindOpenedTab(tab, call.sessionId, { active: openCall.args.active !== false }),
-          (tabId) => tabAffinity.allowsTarget(tabId, call.sessionId),
+          (tab) => mcpId ? bindMcp(mcpId, tab) : bindOpenedTab(tab, call.sessionId, { active: openCall.args.active !== false }),
+          allowed,
           commitAction,
         )))
     return
   }
-  sendResult(resolveToolTab(call.sessionId, groupSessionId).then((target) => 'ok' in target
+  const resolved = mcpId ? resolveMcpTab(mcpId, controller.signal) : resolveToolTab(call.sessionId, groupSessionId)
+  sendResult(resolved.then((target) => 'ok' in target
     ? target
-    : dispatchToolCall(
+    : withTab(target.id, call.sessionId, () => dispatchToolCall(
         call,
         settings.sharePageContent,
         budget,
         (prompt) => authorizeToolCall(prompt, controller.signal, target.windowId, call.sessionId),
         controller.signal,
         target,
-        () => target.id !== undefined && tabAffinity.allowsTarget(target.id, call.sessionId),
-      )))
+        () => target.id !== undefined && allowed(target.id),
+      ))))
 }
 
-function cancelToolCall(id: string): void {
-  activeToolCalls.get(id)?.abort()
+function cancelToolCall(id: string, client: BridgeClient): void {
+  activeToolCalls.get(client)?.get(id)?.abort()
 }
 
-function cancelAllToolCalls(): void {
-  for (const controller of activeToolCalls.values()) controller.abort()
-  activeToolCalls.clear()
+function cancelAllToolCalls(client: BridgeClient): void {
+  const calls = activeToolCalls.get(client)
+  if (!calls) return
+  for (const controller of calls.values()) controller.abort()
+  calls.clear()
+  activeToolCalls.delete(client)
 }
 
 /** (Re)start the bridge with the current settings. 零配置：地址留空时自动探测；回环连接无需 token。 */
@@ -1447,6 +1566,7 @@ async function startBridge(): Promise<void> {
     discoveryStatus = null
     return
   }
+  ensureSecondary()
   // Let the affinity restore finish before the bridge generation starts, so a
   // late storage read cannot re-install a focused session after the
   // stopped-generation reset below.
@@ -1457,7 +1577,7 @@ async function startBridge(): Promise<void> {
   }
   let url = settings.bridgeUrl
   if (url === '') {
-    // Blank address = zero-config sweep across the local DSH/MCP ports.
+    // Blank address = discovery of DSH only.
     discoveryStatus = 'connecting'
     broadcastStatus()
     url = await discoverBridge(() => revision === bridgeStartRevision && bridgeShouldRun()) ?? ''
@@ -1499,11 +1619,11 @@ async function startBridge(): Promise<void> {
     // 非法 URL 原样交给 WebSocket 构造函数报错。
   }
   if (bridge === null) {
-    const client = new BridgeClient({
+    const client: BridgeClient = new BridgeClient({
       onStateChange: (state) => {
         if (state !== 'connected') {
-          sessionAdvancedPermissions.clear()
-          cancelAllToolCalls()
+          clearHostPermissions(caps?.gateway === false || (caps === null && selectedHost() === 'mcp'))
+          cancelAllToolCalls(client)
           interactionResponses.failAll(responseMessages().disconnected)
           transientEvents.clear()
         }
@@ -1519,6 +1639,11 @@ async function startBridge(): Promise<void> {
         if (state === 'stopped' && panelPorts.size === 0 && !autoConnectActive()) disarmBridgeKeepalive()
       },
       onFrame: (frame) => {
+        if (client !== bridge) return
+        if (caps?.gateway === false || selectedHost() === 'mcp') {
+          handleMcpFrame(client, frame)
+          return
+        }
         if (frame.t === 'event') {
           recentSession.noteActivity(sessionIdFromFrame(frame))
           const titled = sessionTitleFromFrame(frame)
@@ -1526,8 +1651,8 @@ async function startBridge(): Promise<void> {
           transientEvents.ingest(frame)
           broadcastEvent(frame)
         }
-        else if (frame.t === 'tool.call') routeToolCall(frame)
-        else if (frame.t === 'tool.cancel') cancelToolCall(frame.id)
+        else if (frame.t === 'tool.call') routeToolCall(frame, client, caps)
+        else if (frame.t === 'tool.cancel') cancelToolCall(frame.id, client)
         else if (frame.t === 'respond.result') interactionResponses.route(frame)
         // rpc.result is settled by the rpc facade (wrapped below).
       },
@@ -1536,7 +1661,7 @@ async function startBridge(): Promise<void> {
         broadcastStatus()
         void pushBudgetToControlledTab(negotiated)
       },
-    }, probeBridge, () => bridgeShouldRun(), async (shouldContinue) => {
+    }, (url) => probeBridge(url, client), () => bridgeShouldRun(), async (shouldContinue) => {
       // A manually configured address stays pinned. Auto mode follows a Host
       // restart by querying the stable discovery endpoint again (#107).
       if (settings.bridgeUrl !== '') return undefined
@@ -1653,9 +1778,10 @@ chrome.runtime.onConnect.addListener((port) => {
   void settingsReady.then(syncSelectionWatch)
   void settingsReady.then(() => {
     if (!panelPorts.has(port)) return
+    ensureSecondary(true)
     if (bridge === null || bridge.state === 'stopped') return startBridge()
   })
-  try { port.postMessage({ type: 'status', state: currentBridgeState(), caps }) } catch { /* port closed */ }
+  try { port.postMessage({ type: 'status', state: currentBridgeState(), caps, hosts: hostStatus() }) } catch { /* port closed */ }
   void affinityReady.then(async () => {
     await syncActiveTab()
     try { port.postMessage({ type: 'tab-affinity', state: tabAffinity.snapshot() }) } catch { /* port closed */ }
@@ -1741,6 +1867,7 @@ chrome.runtime.onConnect.addListener((port) => {
         void settingsReady.then(async () => {
           try {
             const previousConnection = {
+              mcpToken: settings.mcpToken,
               bridgeUrl: settings.bridgeUrl,
               token: settings.token,
               autoConnect: settings.autoConnect,
@@ -1748,12 +1875,17 @@ chrome.runtime.onConnect.addListener((port) => {
             await persistSettings(settingsMsg.settings)
             if (settings.autoFollowActiveTab) automaticallyFollowActiveTab()
             syncSelectionWatch()
+            const mode = selectedHost()
+            if (secondary && (mode !== 'both' || previousConnection.mcpToken !== settings.mcpToken)) {
+              secondary.stop()
+              secondary = null
+              secondaryCaps = null
+            }
             const connectionChanged = settings.bridgeUrl !== previousConnection.bridgeUrl
               || settings.token !== previousConnection.token
             const autoConnectChanged = settings.autoConnect !== previousConnection.autoConnect
             if (connectionChanged) {
-              // Host switch: drop the old target before discovery/connection
-              // starts, so the extension never holds two bridge slots.
+              // Invalidate pending discovery before changing the primary target.
               bridgeStartRevision += 1
               bridge?.stop()
               bridge = null
@@ -1775,10 +1907,14 @@ chrome.runtime.onConnect.addListener((port) => {
               // Start on a connection change, or when auto-connect was just
               // enabled and no bridge client exists yet. A panel-only session
               // with an existing client must not be restarted needlessly.
-              if (connectionChanged || bridge === null) await startBridge()
+              ensureSecondary(true)
+              if (connectionChanged || bridge === null || bridge.state === 'stopped' || bridge.state === 'reconnecting') await startBridge()
               if (autoConnectActive()) armBridgeKeepalive()
               broadcastStatus()
             } else if (connectionChanged || autoConnectChanged) {
+              secondary?.stop()
+              secondary = null
+              secondaryCaps = null
               bridgeStartRevision += 1
               bridge?.stop()
               bridge = null
@@ -1958,7 +2094,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       case 'request-status':
         try {
-          port.postMessage({ type: 'status', state: currentBridgeState(), caps })
+          port.postMessage({ type: 'status', state: currentBridgeState(), caps, hosts: hostStatus() })
           port.postMessage({ type: 'tab-affinity', state: tabAffinity.snapshot() })
           const statusWindowId = panelWindows.get(port)
           if (statusWindowId !== undefined) {
@@ -2001,6 +2137,7 @@ chrome.runtime.onConnect.addListener((port) => {
       // until a panel or settings save resumes it.
       if (!autoConnectActive()) {
         bridge?.suspendReconnect()
+        secondary?.suspendReconnect()
         resetDiscoveryRetry()
         if (discoveryStatus !== null) {
           discoveryStatus = null
@@ -2052,6 +2189,12 @@ chrome.tabs.onUpdated.addListener((tabId, _changeInfo, tab) => {
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   // The old document is gone even though Chrome transfers the tab identity.
+  snapshotOwners.delete(removedTabId)
+  for (const [sid, id] of mcpTargets) if (id === removedTabId) {
+    mcpTargets.set(sid, addedTabId)
+    cancelPendingApprovals(sid)
+    broadcastStatus()
+  }
   broadcastSelections(selections.clearTab(removedTabId))
   void affinityReady.then(() => {
     // onReplaced is an identity swap (for example prerender activation), not
@@ -2075,6 +2218,14 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
 })
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  snapshotOwners.delete(tabId)
+  resetTabSnapshot(tabId)
+  for (const [sid, id] of mcpTargets) if (id === tabId) {
+    mcpTargets.delete(sid)
+    mcpMissing.add(sid)
+    cancelPendingApprovals(sid)
+    broadcastStatus()
+  }
   broadcastSelections(selections.clearTab(tabId))
   void Promise.all([settingsReady, affinityReady]).then(() => {
     const affectedSessions = tabAffinity.sessionIdsForTab(tabId)
@@ -2165,8 +2316,7 @@ if (import.meta.env.EXT_TARGET === 'firefox') {
 // re-arms it.
 disarmBridgeKeepalive()
 
-// Auto-connect is the default, including for a blank bridgeUrl (zero-config
-// discovery of DSH 43189 or the standalone MCP host 43190). A panel that opens
+// Auto-connect is opt-in, including for a blank DSH address. A panel that opens
 // first wins the start race; startBridge's revision guard prevents a duplicate.
 void settingsReady.then(async () => {
   if (!autoConnectActive()) return

@@ -1,4 +1,4 @@
-# dsh Browser Control Extension (Chrome and Firefox MV3)
+# agent-browser · Chrome / Firefox MV3
 
 English | [中文](README.zh.md)
 
@@ -56,13 +56,13 @@ The recommended zero-configuration command does not require Git or a local clone
 1. **Build and install the extension**:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.sh | bash
    ```
 
    On Windows, run this in PowerShell instead:
 
    ```powershell
-   $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
+   $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/agent-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
    ```
 
    The script downloads a managed workspace to `~/.dsh/dsh-browser`, builds the bridge plugin, registers its official bundle in the local dsh `web` profile, builds the extension, copies the output to the stable directory `~/.dsh/browser-extension`, and opens `chrome://extensions`. Enable Developer mode, choose Load unpacked, and select the extension directory. Running the command again updates the managed installation.
@@ -70,8 +70,8 @@ The recommended zero-configuration command does not require Git or a local clone
    A cloned checkout uses the same installer without downloading or overwriting source files:
 
    ```sh
-   git clone https://github.com/LiuRJ99/dsh-browser.git
-   cd dsh-browser
+   git clone https://github.com/LiuRJ99/agent-browser.git
+   cd agent-browser
    ./scripts/install.sh
    ```
 
@@ -93,7 +93,7 @@ The recommended zero-configuration command does not require Git or a local clone
 
    Both commands load the same bundle from the local `web` profile. Port 3080 is used by default; append `--port <port>` when it is occupied.
 
-   **Official DSH Desktop users**: Desktop starts its Web server with `--port 0`, so its actual bridge port may change after a restart. The matching bridge plugin publishes the current address on the stable loopback discovery port `43189`. Choose **Host → DSH (auto-detect 43189)** and click **Save and connect**. Auto-connect is opt-in; enable **Keep the bridge connected without the side panel** if you want the extension to re-discover in the background while the panel is closed. After repeated probe failures, auto mode discovers the current port again. A manually entered address remains pinned and will not follow port changes. Update both the bridge plugin and extension to use this behavior. If another process occupies the discovery port, release that port or enter the current bridge address manually.
+DSH serves discovery and WebSocket connections on loopback port `43189`. Select **DSH + Claude Code / App** to connect the independent MCP host on `43190` as well.
 
    Loading or reloading the extension is passive: it does not probe local ports or open a WebSocket until the side panel is opened. A healthy connection established by the user may remain available for background approvals after the panel closes, but it will not reconnect without an open panel if it drops or another browser replaces it.
 

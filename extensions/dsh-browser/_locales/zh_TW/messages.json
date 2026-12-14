@@ -1,11 +1,11 @@
 {
   "extensionName": {
-    "message": "Agent 瀏覽器助手"
+    "message": "agent-browser"
   },
   "extensionDescription": {
-    "message": "讓 dsh 無需視覺能力即可直接讀取並操作瀏覽器的 Chrome 側邊欄擴充功能。"
+    "message": "使用 DSH 和 Claude 控制瀏覽器，支援獨立分頁綁定與操作審批。"
   },
   "actionTitle": {
-    "message": "開啟 Agent 瀏覽器助手"
+    "message": "開啟 agent-browser"
   }
 }

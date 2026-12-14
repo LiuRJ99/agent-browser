@@ -11,6 +11,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { BRIDGE_SESSION_PURGE_METHOD, DEFAULT_SNAPSHOT_MAX_CHARS } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { BridgeCaps } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import type { HostStatus } from '../background/index.ts'
 import type { BridgeState } from '../background/bridge.ts'
 import type { AffinityTab, TabAffinityDecision, TabAffinityState } from '../background/tab-affinity.ts'
 import { connectPanel, PanelRpcError, type PanelApi, type PanelSettings } from './api.ts'
@@ -230,7 +231,7 @@ async function discoverWithFallback(
   throw lastCause ?? new PanelRpcError('model-discovery-failed', 'model discovery failed', {})
 }
 
-const PROJECT_URL = 'https://github.com/LiuRJ99/dsh-browser'
+const PROJECT_URL = 'https://github.com/LiuRJ99/agent-browser'
 
 const MASCOT_DANCES = ['spin', 'hop', 'sway', 'wiggle'] as const
 
@@ -443,7 +444,7 @@ export function ApprovalDialog({
         </div>
         <div className="approval-detail">
           <span>{copy.approval.request}</span>
-          <strong>{request.summary}</strong>
+          <strong>{request.sessionId?.startsWith('mcp:') ? 'Claude · ' + request.sessionId.slice(-8) + ' — ' : ''}{request.summary}</strong>
         </div>
         <div className="approval-origins">
           <span>{copy.approval.origins}</span>
@@ -593,6 +594,7 @@ export function App(): React.JSX.Element {
   const locale = useMemo(() => getUiLocale(), [])
   const copy = PANEL_COPY[locale]
   const [api] = useState<PanelApi>(() => connectPanel())
+  const [hosts, setHosts] = useState<HostStatus>()
   const [state, setState] = useState<BridgeState>('stopped')
   const [caps, setCaps] = useState<BridgeCaps | null>(null)
   /** Set once an old host answers a session RPC with host-unavailable. */
@@ -694,7 +696,7 @@ export function App(): React.JSX.Element {
     sessionRef.current,
   )
   const gatewayAvailable = gatewayEnabled(caps)
-  const standaloneMode = !gatewayAvailable || gatewayUnavailable
+  const standaloneMode = hosts?.mode === 'mcp' || !gatewayAvailable || gatewayUnavailable
 
   function replaceQuestions(next: PendingQuestion[]): void {
     questionsRef.current = next
@@ -758,7 +760,7 @@ export function App(): React.JSX.Element {
   function applySeededSettings(seeded: PanelSettings): void {
     settingsRef.current = seeded
     setSettings(seeded)
-    setBridgeHost(bridgeHostMode(seeded.bridgeUrl))
+    setBridgeHost(seeded.bridgeHost ?? bridgeHostMode(seeded.bridgeUrl))
   }
 
   // Initial panel load: read the persisted settings once.
@@ -783,6 +785,7 @@ export function App(): React.JSX.Element {
     settingsDirtyRef.current = false
     setSettingsError(null)
     setSettingsLoading(true)
+    relayEditRevisionRef.current = 0
     setRelayLoaded(false)
     showSettingsRef.current = true
     setShowSettings(true)
@@ -821,7 +824,8 @@ export function App(): React.JSX.Element {
   const [sessionEpoch, setSessionEpoch] = useState(0)
   const lastStateRef = useRef<BridgeState | null>(null)
   useEffect(() => {
-    const offStatus = api.onStatus((next, nextCaps) => {
+    const offStatus = api.onStatus((next, nextCaps, status) => {
+      setHosts(status)
       setState(next)
       setCaps(nextCaps)
       const previous = lastStateRef.current
@@ -1476,8 +1480,11 @@ export function App(): React.JSX.Element {
     const current = settingsRef.current ?? settings
     if (current === null) return
     const selection = bridgeHostSelection(mode, current)
-    if (selection.bridgeUrl === current.bridgeUrl && selection.autoConnect === current.autoConnect) return
-    const next = { ...current, bridgeUrl: selection.bridgeUrl, autoConnect: selection.autoConnect }
+    const prev = current.bridgeHost ?? bridgeHostMode(current.bridgeUrl)
+    const next = { ...current, ...selection, bridgeHost: mode,
+      ...(prev === 'mcp' && mode !== 'mcp' ? { mcpToken: current.token, token: '' } : {}),
+      ...(prev !== 'mcp' && mode === 'mcp' ? { token: current.mcpToken ?? '' } : {}),
+    }
     settingsRef.current = next
     setSettings(next)
   }
@@ -1485,7 +1492,7 @@ export function App(): React.JSX.Element {
   async function saveSettings(): Promise<void> {
     if (settings === null) return
     try {
-      const relaySaved = await saveRelayProfiles()
+      const relaySaved = standaloneMode || state !== 'connected' || relayEditRevisionRef.current === 0 || await saveRelayProfiles()
       if (!relaySaved) return
       setSettingsError(null)
       await api.updateSettings(settings)
@@ -1497,7 +1504,7 @@ export function App(): React.JSX.Element {
 
   /** Load relay profiles from the llm-pi-ai settings namespace once per settings visit. */
   useEffect(() => {
-    if (!showSettings || relayLoaded) return
+    if (!showSettings || relayLoaded || standaloneMode || state !== 'connected') return
     let cancelled = false
     const editRevision = relayEditRevisionRef.current
     // A new settings visit starts from the persisted relay profiles, not a
@@ -1562,7 +1569,7 @@ export function App(): React.JSX.Element {
       if (!cancelled) setRelayLoaded(true)
     })()
     return () => { cancelled = true }
-  }, [api, showSettings, relayLoaded])
+  }, [api, showSettings, relayLoaded, standaloneMode, state])
 
   function updateRelayProfile(index: number, patch: Partial<RelayProfileDraft>): void {
     relayEditRevisionRef.current += 1
@@ -1786,7 +1793,24 @@ export function App(): React.JSX.Element {
   }
 
   // 状态栏只显示连接状态；快照上限是技术细节，在设置页说明（见 hint）。
-  const statusText = copy.status[state]
+  const failureText = (reason: HostStatus['failure']): string => {
+    if (!reason) return ''
+    const messages = {
+      unavailable: locale === 'zh' ? '服务未响应' : 'Service unavailable',
+      replaced: locale === 'zh' ? '已由其他浏览器接管' : 'Another browser took over',
+      handshake: locale === 'zh' ? '等待握手或握手失败' : 'Waiting for handshake or rejected',
+      auth: locale === 'zh' ? '认证失败' : 'Authentication failed',
+      '401': locale === 'zh' ? '401 需要认证' : '401 Authentication required',
+      '403': locale === 'zh' ? '403 拒绝访问' : '403 Access denied',
+    }
+    return ' · ' + messages[reason]
+  }
+  const primaryName = hosts?.mode === 'custom' ? 'Custom' : hosts?.mode === 'mcp' ? 'Claude' : 'DSH'
+  const statusText = primaryName + ' ' + copy.status[state]
+  const statusDetail = statusText + failureText(hosts?.failure)
+  const secondaryText = hosts?.mode === 'both'
+    ? 'Claude ' + copy.status[hosts.mcp ?? 'stopped'] + failureText(hosts.mcpFailure)
+    : undefined
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession
   const approvalDialog = !approvalReadyForSession(queuedApproval, sessionRef.current, sessionChanging)
     ? null
@@ -1811,11 +1835,22 @@ export function App(): React.JSX.Element {
               value={bridgeHost}
               onChange={(event) => selectBridgeHost(event.target.value as BridgeHostMode)}
             >
+              <option value="both">DSH + Claude Code / App</option>
               <option value="dsh">{copy.settings.bridgeHostDsh}</option>
               <option value="mcp">{copy.settings.bridgeHostMcp}</option>
               <option value="custom">{copy.settings.bridgeHostCustom}</option>
             </select>
           </label>
+          <div className="host-status" role="status">
+            <span><i className={`dot ${state}`} />{statusDetail}</span>
+            {secondaryText && <span><i className={`dot ${hosts?.mcp ?? 'stopped'}`} />{secondaryText}</span>}
+            {hosts?.targets.map(t => <span key={t.client}>Claude · {t.client} → Tab {t.tabId}</span>)}
+          </div>
+          {bridgeHost === 'both' && <label>
+            <span>Claude MCP Token</span>
+            <input type="password" value={settings?.mcpToken ?? ''}
+              onChange={event => updateSettingsDraft({ mcpToken: event.target.value })} />
+          </label>}
           {bridgeHost === 'custom' && (
             <label>
               <span>{copy.settings.bridgeAddress}</span>
@@ -1828,7 +1863,7 @@ export function App(): React.JSX.Element {
             </label>
           )}
           <label>
-            <span>Token</span>
+            <span>{bridgeHost === 'both' ? 'DSH Token' : 'Token'}</span>
             <small>{copy.settings.tokenHelp}</small>
             <input
               type="password"
@@ -1915,7 +1950,7 @@ export function App(): React.JSX.Element {
             <span className="setting-toggle-control" aria-hidden="true"><span /></span>
           </label>
         </div>
-        <section className="relay-config" aria-labelledby="relay-title">
+        {!standaloneMode && <section className="relay-config" aria-labelledby="relay-title">
           <div className="relay-heading">
             <span id="relay-title">
               <strong>{copy.settings.relaySection}</strong>
@@ -2010,7 +2045,7 @@ export function App(): React.JSX.Element {
             </div>
           ))}
           {relayNotice !== null && <p className="hint">{relayNotice}</p>}
-        </section>
+        </section>}
         <section className="trusted-origins" aria-labelledby="trusted-origins-title">
           <div>
             <span id="trusted-origins-title">{copy.settings.trustedOrigins}</span>
@@ -2050,7 +2085,7 @@ export function App(): React.JSX.Element {
   return (
     <><div className="app">
       <header className={`topbar${standaloneMode ? ' standalone' : ''}`}>
-        <span className="connection" role="status">
+        <span className="connection" role="status" title={statusDetail}>
           <span className={`dot ${state}`} />
           <span className="connection-label">{statusText}</span>
         </span>
@@ -2074,7 +2109,11 @@ export function App(): React.JSX.Element {
             aria-label={copy.app.openSettings} title={copy.app.settings}><SettingsIcon /></button>
         </div>
       </header>
-      <TabAffinityBanner state={tabAffinity} copy={copy} onDecision={decideTabAffinity} />
+      {(secondaryText || hosts?.failure) && <div className="host-status compact" role="status">
+        {hosts?.failure && <span>{statusDetail}</span>}
+        {secondaryText && <span><i className={`dot ${hosts?.mcp ?? 'stopped'}`} />{secondaryText}</span>}
+      </div>}
+      <TabAffinityBanner state={standaloneMode ? null : tabAffinity} copy={copy} onDecision={decideTabAffinity} />
       {!standaloneMode && showSessionPicker && (
         <section className="session-picker" aria-label={copy.app.sessions}>
           <div className="session-picker-head">
