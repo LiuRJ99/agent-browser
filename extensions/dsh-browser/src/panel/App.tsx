@@ -577,12 +577,9 @@ interface HistoryPage {
 const ToolActivity = memo(function ToolActivity({ row, copy }: { row: Row; copy: PanelCopy }): React.JSX.Element {
   const running = row.status === 'running'
   return (
-    <div className={`tool-activity ${running ? 'running' : 'complete'}`} role="status">
+    <div className={`tool-activity ${running ? 'running' : 'complete'}`} role="status" aria-label={running ? copy.tool.running : copy.tool.complete}>
       <span className="tool-icon"><ToolIcon /></span>
-      <span className="tool-copy">
-        <span className="tool-label">{running ? copy.tool.running : copy.tool.complete}</span>
-        <span className="tool-summary">{row.text}</span>
-      </span>
+      <span className="tool-summary" title={row.text}>{row.text}</span>
       <span className="tool-state" aria-label={running ? copy.tool.inProgress : copy.tool.completed}>
         {running ? <span className="spinner" /> : copy.tool.done}
       </span>
@@ -1805,12 +1802,21 @@ export function App(): React.JSX.Element {
     }
     return ' · ' + messages[reason]
   }
-  const primaryName = hosts?.mode === 'custom' ? 'Custom' : hosts?.mode === 'mcp' ? 'Claude' : 'DSH'
-  const statusText = primaryName + ' ' + copy.status[state]
-  const statusDetail = statusText + failureText(hosts?.failure)
-  const secondaryText = hosts?.mode === 'both'
-    ? 'Claude ' + copy.status[hosts.mcp ?? 'stopped'] + failureText(hosts.mcpFailure)
-    : undefined
+  const primaryName = hosts?.mode === 'custom' ? copy.settings.bridgeHostCustom : hosts?.mode === 'mcp' ? 'Claude' : 'DSH'
+  const connections = [{ name: primaryName, state, failure: hosts?.failure }]
+  if (hosts?.mode === 'both') {
+    connections.push({ name: 'Claude', state: hosts.mcp ?? 'stopped', failure: hosts.mcpFailure })
+  }
+  const hostStatus = (
+    <div className="host-status" role="status">
+      {connections.map(host => (
+        <span key={host.name} className={`connection ${host.failure ? 'failed' : host.state}`}>
+          <i className={`dot ${host.state}`} aria-hidden="true" />
+          <span>{host.name} {copy.status[host.state]}{failureText(host.failure)}</span>
+        </span>
+      ))}
+    </div>
+  )
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession
   const approvalDialog = !approvalReadyForSession(queuedApproval, sessionRef.current, sessionChanging)
     ? null
@@ -1826,7 +1832,6 @@ export function App(): React.JSX.Element {
             <h1>{copy.settings.title}</h1>
           </div>
         </div>
-        <UpdateCard copy={copy.update} />
         <div className="settings-panel">
           <label>
             <span>{copy.settings.bridgeHost}</span>
@@ -1841,16 +1846,10 @@ export function App(): React.JSX.Element {
               <option value="custom">{copy.settings.bridgeHostCustom}</option>
             </select>
           </label>
-          <div className="host-status" role="status">
-            <span><i className={`dot ${state}`} />{statusDetail}</span>
-            {secondaryText && <span><i className={`dot ${hosts?.mcp ?? 'stopped'}`} />{secondaryText}</span>}
-            {hosts?.targets.map(t => <span key={t.client}>Claude · {t.client} → Tab {t.tabId}</span>)}
-          </div>
-          {bridgeHost === 'both' && <label>
-            <span>Claude MCP Token</span>
-            <input type="password" value={settings?.mcpToken ?? ''}
-              onChange={event => updateSettingsDraft({ mcpToken: event.target.value })} />
-          </label>}
+          {hostStatus}
+          {hosts?.targets.map(t => (
+            <div className="host-target" key={t.client}>Claude · {t.client} → {locale === 'zh' ? '标签页' : 'Tab'} {t.tabId}</div>
+          ))}
           {bridgeHost === 'custom' && (
             <label>
               <span>{copy.settings.bridgeAddress}</span>
@@ -1862,16 +1861,23 @@ export function App(): React.JSX.Element {
               />
             </label>
           )}
-          <label>
-            <span>{bridgeHost === 'both' ? 'DSH Token' : 'Token'}</span>
-            <small>{copy.settings.tokenHelp}</small>
-            <input
-              type="password"
-              value={settings?.token ?? ''}
-              onChange={(e) => updateSettingsDraft({ token: e.target.value })}
-              placeholder={copy.settings.tokenPlaceholder}
-            />
-          </label>
+          <div className="bridge-credentials">
+            <label>
+              <span>{bridgeHost === 'both' ? 'DSH Token' : 'Token'}</span>
+              <input
+                type="password"
+                value={settings?.token ?? ''}
+                onChange={(e) => updateSettingsDraft({ token: e.target.value })}
+                placeholder={copy.settings.tokenPlaceholder}
+                title={copy.settings.tokenHelp}
+              />
+            </label>
+            {bridgeHost === 'both' && <label>
+              <span>Claude MCP Token</span>
+              <input type="password" value={settings?.mcpToken ?? ''}
+                onChange={event => updateSettingsDraft({ mcpToken: event.target.value })} />
+            </label>}
+          </div>
           <label>
             <span>{copy.settings.pageSharing}</span>
             <small>{copy.settings.pageSharingHelp}</small>
@@ -1887,13 +1893,13 @@ export function App(): React.JSX.Element {
         </div>
         <div className="settings-panel ui-scale-control">
           <div>
-            <strong>Panel text size</strong>
-            <small>Adjust the browser assistant text without changing bridge behavior.</small>
+            <strong>{copy.settings.textSize}</strong>
+            <small>{copy.settings.textSizeHelp}</small>
           </div>
           <div className="ui-scale-stepper">
-            <button type="button" onClick={() => changeUiScale(-1)} disabled={uiScaleAtLimit(uiScale, -1)} aria-label="Decrease text size">−</button>
-            <span>{formatUiScale(uiScale)}</span>
-            <button type="button" onClick={() => changeUiScale(1)} disabled={uiScaleAtLimit(uiScale, 1)} aria-label="Increase text size">+</button>
+            <button type="button" onClick={() => changeUiScale(-1)} disabled={uiScaleAtLimit(uiScale, -1)} aria-label={copy.settings.smaller}>−</button>
+            <span aria-live="polite">{formatUiScale(uiScale)}</span>
+            <button type="button" onClick={() => changeUiScale(1)} disabled={uiScaleAtLimit(uiScale, 1)} aria-label={copy.settings.larger}>+</button>
           </div>
         </div>
         <div className="settings-panel preference-toggles">
@@ -1952,11 +1958,9 @@ export function App(): React.JSX.Element {
         </div>
         {!standaloneMode && <section className="relay-config" aria-labelledby="relay-title">
           <div className="relay-heading">
-            <span id="relay-title">
-              <strong>{copy.settings.relaySection}</strong>
-              <small>{copy.settings.relayHelp}</small>
-            </span>
+            <strong id="relay-title">{copy.settings.relaySection}</strong>
             <button className="secondary" onClick={addRelayProfile}>{copy.settings.relayAdd}</button>
+            <small>{copy.settings.relayHelp}</small>
           </div>
           {relayProfiles.length === 0 && <p>{copy.settings.relayEmpty}</p>}
           {relayProfiles.map((profile, index) => (
@@ -2072,12 +2076,13 @@ export function App(): React.JSX.Element {
             </div>
           ))}
         </section>
-        {settingsError !== null && <div className="error">{settingsError}</div>}
+        <UpdateCard copy={copy.update} />
+        <p className="hint">{copy.settings.snapshotHint(caps?.snapshotMaxChars ?? DEFAULT_SNAPSHOT_MAX_CHARS)}</p>
         <div className="settings-actions">
+          {settingsError !== null && <div className="error" role="alert">{settingsError}</div>}
           <button className="primary" disabled={settingsLoading} onClick={saveSettings}>{copy.settings.save}</button>
           <button className="secondary" onClick={closeSettings}>{copy.settings.cancel}</button>
         </div>
-        <p className="hint">{copy.settings.snapshotHint(caps?.snapshotMaxChars ?? DEFAULT_SNAPSHOT_MAX_CHARS)}</p>
       </div>{approvalDialog}</>
     )
   }
@@ -2085,10 +2090,6 @@ export function App(): React.JSX.Element {
   return (
     <><div className="app">
       <header className={`topbar${standaloneMode ? ' standalone' : ''}`}>
-        <span className="connection" role="status" title={statusDetail}>
-          <span className={`dot ${state}`} />
-          <span className="connection-label">{statusText}</span>
-        </span>
         {!standaloneMode && (
           <button className="session-menu-trigger" disabled={state !== 'connected' || sessionSwitchBlocked}
             aria-expanded={showSessionPicker} aria-label={copy.app.openSessions}
@@ -2097,6 +2098,7 @@ export function App(): React.JSX.Element {
             <ChevronDownIcon />
           </button>
         )}
+        {hostStatus}
         <div className="topbar-actions">
           {!standaloneMode && (
             <button className="icon-button new-session-trigger" disabled={state !== 'connected' || sessionSwitchBlocked}
@@ -2109,10 +2111,6 @@ export function App(): React.JSX.Element {
             aria-label={copy.app.openSettings} title={copy.app.settings}><SettingsIcon /></button>
         </div>
       </header>
-      {(secondaryText || hosts?.failure) && <div className="host-status compact" role="status">
-        {hosts?.failure && <span>{statusDetail}</span>}
-        {secondaryText && <span><i className={`dot ${hosts?.mcp ?? 'stopped'}`} />{secondaryText}</span>}
-      </div>}
       <TabAffinityBanner state={standaloneMode ? null : tabAffinity} copy={copy} onDecision={decideTabAffinity} />
       {!standaloneMode && showSessionPicker && (
         <section className="session-picker" aria-label={copy.app.sessions}>

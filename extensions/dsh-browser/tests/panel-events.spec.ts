@@ -85,6 +85,13 @@ describe('rowFromEvent', () => {
 })
 
 describe('toolSummary', () => {
+  it('localizes tab and script activity without showing arguments', () => {
+    expect(toolSummary('browser_open_tab', '{}', 'zh')).toBe('打开标签页')
+    expect(toolSummary('browser_eval', '{"expression":"1+1"}', 'zh')).toBe('执行页面脚本')
+    expect(toolSummary('browser_open_tab', '{}', 'en')).toBe('Open tab')
+    expect(toolSummary('browser_eval', '{}', 'en')).toBe('Run page script')
+  })
+
   it('appends the inventory index when present', () => {
     expect(toolSummary('browser_click', '{"index":7}', 'zh')).toBe('点击元素 #7')
     expect(toolSummary('browser_snapshot', '{"delta":true}', 'zh')).toBe('读取页面')

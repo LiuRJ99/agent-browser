@@ -65,6 +65,10 @@ export interface PanelCopy {
   settings: {
     back: string
     eyebrow: string
+    textSize: string
+    textSizeHelp: string
+    smaller: string
+    larger: string
     title: string
     bridgeAddress: string
     bridgeHelp: string
@@ -264,6 +268,8 @@ const EN: PanelCopy = {
       browser_reload: 'Reload page',
       browser_get_text: 'Extract text',
       browser_wait: 'Wait for page',
+      browser_open_tab: 'Open tab',
+      browser_eval: 'Run page script',
     },
     overflow: (shown, total) => `${shown.join(' → ')} → ${total - shown.length} more`,
   },
@@ -301,6 +307,10 @@ const EN: PanelCopy = {
   settings: {
     back: 'Back to chat',
     eyebrow: 'Browser assistant',
+    textSize: 'Chat text size',
+    textSizeHelp: 'Applies immediately to messages and input',
+    smaller: 'Decrease text size',
+    larger: 'Increase text size',
     title: 'Settings',
     bridgeAddress: 'Bridge address',
     bridgeHelp: 'Leave blank to detect a local service automatically',
@@ -310,7 +320,7 @@ const EN: PanelCopy = {
     autoConnect: 'Keep the bridge connected without the side panel',
     autoConnectHelp: 'Connect automatically, including after the service worker restarts. Works with automatic discovery or a configured address. The side panel is still used for approvals unless the origin is trusted.',
     bridgeHost: 'Host',
-    bridgeHostHelp: 'Choose how the extension reaches the browser bridge',
+    bridgeHostHelp: 'Save to switch hosts. Current status is shown below.',
     bridgeHostDsh: 'DSH (auto-detect 43189)',
     bridgeHostMcp: 'Claude Code MCP (127.0.0.1:43190)',
     bridgeHostCustom: 'Custom address',
@@ -500,6 +510,8 @@ const ZH: PanelCopy = {
       browser_reload: '刷新页面',
       browser_get_text: '提取文字',
       browser_wait: '等待页面',
+      browser_open_tab: '打开标签页',
+      browser_eval: '执行页面脚本',
     },
     overflow: (shown, total) => `${shown.join(' → ')} 等${total}个工具`,
   },
@@ -537,6 +549,10 @@ const ZH: PanelCopy = {
   settings: {
     back: '返回对话',
     eyebrow: '浏览器助手',
+    textSize: '对话字号',
+    textSizeHelp: '即时调整消息和输入框的文字大小',
+    smaller: '减小字号',
+    larger: '增大字号',
     title: '设置',
     bridgeAddress: '桥地址',
     bridgeHelp: '留空时自动检测本机服务',
@@ -545,8 +561,8 @@ const ZH: PanelCopy = {
     tokenPlaceholder: 'Firefox / 远程部署时填写',
     autoConnect: '侧栏关闭时也保持桥连接',
     autoConnectHelp: '自动连接，并在 Service Worker 重启后重连。自动发现或自定义地址均可；未预信任的站点仍会在侧栏请求审批。',
-    bridgeHost: '宿主',
-    bridgeHostHelp: '选择扩展连接的浏览器桥宿主',
+    bridgeHost: '连接模式',
+    bridgeHostHelp: '保存后切换连接，下方显示当前状态',
     bridgeHostDsh: 'DSH（自动发现 43189）',
     bridgeHostMcp: 'Claude Code MCP（127.0.0.1:43190）',
     bridgeHostCustom: '自定义地址',
