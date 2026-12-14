@@ -453,8 +453,8 @@ describe('per-session tab management and isolation', () => {
     if (nativeTabGroups) {
       const panelGroup = chromeMock.tabStore.get(11)!.groupId
       const toolGroup = chromeMock.tabStore.get(12)!.groupId
-      expect(chromeMock.groups.get(panelGroup)).toMatchObject({ collapsed: true })
-      expect(chromeMock.groups.get(toolGroup)).toMatchObject({ collapsed: true })
+      expect(chromeMock.groups.get(panelGroup)).toMatchObject({ collapsed: false })
+      expect(chromeMock.groups.get(toolGroup)).toMatchObject({ collapsed: false })
       if (groupTitle !== undefined) expect(chromeMock.groups.get(toolGroup)?.title).toBe(groupTitle)
       expect(toolGroup === panelGroup).toBe((groupSessionId ?? callingSession) === 'background-session')
       expect(chromeMock.tabStore.get(1)?.groupId).toBeUndefined()
@@ -482,7 +482,7 @@ describe('per-session tab management and isolation', () => {
     expect(affinityStates(panel.postMessage).at(-1)?.controlled?.tabId).toBe(11)
   })
 
-  it('creates one group for concurrent opens and reuses its saved ID without re-collapsing it', async () => {
+  it('creates one expanded group for concurrent opens and preserves manual collapse after restore', async () => {
     const chromeMock = mockChrome({ nativeTabGroups: true })
     const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')
     const groups = new SessionTabGroups()
@@ -492,13 +492,13 @@ describe('per-session tab management and isolation', () => {
     ])
     expect(first.groupId).toBe(second.groupId)
     expect(chromeMock.create).toHaveBeenCalledWith({ active: false })
-    expect(chromeMock.groups.get(first.groupId)).toMatchObject({ collapsed: true })
-    await chromeMock.tabGroups.update(first.groupId, { collapsed: false })
+    expect(chromeMock.groups.get(first.groupId)).toMatchObject({ collapsed: false })
+    await chromeMock.tabGroups.update(first.groupId, { collapsed: true })
 
     const restored = new SessionTabGroups()
     const next = await restored.createTab('agent-one', { active: false })
     expect(next.groupId).toBe(first.groupId)
-    expect(chromeMock.groups.get(first.groupId)).toMatchObject({ collapsed: false })
+    expect(chromeMock.groups.get(first.groupId)).toMatchObject({ collapsed: true })
     expect(chromeMock.groups.size).toBe(1)
   })
 
@@ -558,7 +558,7 @@ describe('per-session tab management and isolation', () => {
     answer('旧的 Bot 名称')
     // The next open reuses both the group and the saved title from the live update.
     await groups.createTab('session-rename', {})
-    expect(chromeMock.groups.get(tab.groupId)).toMatchObject({ title: '新的 Bot 名称', collapsed: true })
+    expect(chromeMock.groups.get(tab.groupId)).toMatchObject({ title: '新的 Bot 名称', collapsed: false })
   })
 
   it('adopts the existing group after the worker loses its stored ids', async () => {
@@ -620,7 +620,7 @@ describe('per-session tab management and isolation', () => {
     const opened = await groups.createTab('session-bot', {})
 
     expect(opened.groupId).not.toBe(userGroup.id)
-    expect(chromeMock.groups.get(opened.groupId)).toMatchObject({ title: '资料检索 Bot', collapsed: true })
+    expect(chromeMock.groups.get(opened.groupId)).toMatchObject({ title: '资料检索 Bot', collapsed: false })
     expect(chromeMock.groups.get(userGroup.id)).toEqual(userGroup)
   })
 

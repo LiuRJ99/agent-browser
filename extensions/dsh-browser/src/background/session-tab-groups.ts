@@ -131,7 +131,7 @@ export class SessionTabGroups {
         await Promise.allSettled([
           chrome.tabGroups.update(id, {
             title: formatGroupTitle(this.titles.get(sessionId), sessionId),
-            ...(!tab.active ? { collapsed: true } : {}),
+            collapsed: false,
           }),
           chrome.storage.session.set({ [STORAGE_KEY]: Object.fromEntries(this.ids) }),
         ])
