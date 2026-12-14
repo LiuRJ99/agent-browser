@@ -12,7 +12,7 @@ Browser operation remains text-only: pages become structured text with a numbere
 
 ## DSH 0.2.0-rc.2 candidate adaptation
 
-Current source version is `0.1.19-dev.1` with bridge `0.0.19-dev.1`. Host compatibility is `>=0.2.0-rc.2`. Use the matching bridge and extension assets from this release.
+Current source version is `0.1.20-dev.1` with bridge `0.0.20-dev.1`. Host compatibility is `>=0.2.0-rc.2`. Use the matching bridge and extension assets from this release.
 
 607 tests, type checks, and Chrome/Firefox builds passed. Run `pnpm test:smoke` against a complete official npm Host for runtime smoke coverage of discovery, token authentication and session recovery after restart.
 
@@ -121,10 +121,17 @@ $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/ds
 ```
 packages/browser/bridge-browser/
   cordis.patch.yml
+packages/browser/mcp-host/
+  README.md            # standalone MCP host for Claude Code / Claude Desktop
 extensions/dsh-browser/
 scripts/install.sh
 scripts/install.ps1
 ```
+
+The MCP host in `packages/browser/mcp-host` drives the same extension without a
+DSH runtime: it imports the wire protocol from the bridge package and exposes
+24 `browser_*` tools over stdio MCP. See its
+[README](packages/browser/mcp-host/README.md) for setup.
 
 ## Why this design
 

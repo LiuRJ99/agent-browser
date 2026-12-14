@@ -12,7 +12,7 @@
 
 ## DSH 0.2.0-rc.2 候选适配
 
-当前源码版本为 `0.1.19-dev.1`，配套 bridge 为 `0.0.19-dev.1`。Host 兼容范围为 `>=0.2.0-rc.2`。bridge 与扩展须使用同一 release 的配套物料。
+当前源码版本为 `0.1.20-dev.1`，配套 bridge 为 `0.0.20-dev.1`。Host 兼容范围为 `>=0.2.0-rc.2`。bridge 与扩展须使用同一 release 的配套物料。
 
 607 项测试、类型检查及 Chrome/Firefox 构建通过。运行时冒烟测试请在完整官方 npm Host 上运行 `pnpm test:smoke`，覆盖桥发现、token 认证和重启后的会话恢复。
 
@@ -121,10 +121,16 @@ $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/LiuRJ99/ds
 ```
 packages/browser/bridge-browser/
   cordis.patch.yml
+packages/browser/mcp-host/
+  README.md            # 面向 Claude Code / Claude Desktop 的独立 MCP 宿主
 extensions/dsh-browser/
 scripts/install.sh
 scripts/install.ps1
 ```
+
+`packages/browser/mcp-host` 不依赖 DSH 运行时，直接驱动同一扩展：协议从
+bridge 包 import，通过 stdio MCP 暴露 24 个 `browser_*` 工具。安装与使用见
+[其 README](packages/browser/mcp-host/README.md)。
 
 ## 为什么这样设计
 
