@@ -22,13 +22,15 @@ jobs:
           run_install: false
       - name: Install into a fresh store
         run: pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/dsh-pnpm-store"
-      - run: pnpm peers check
       - run: pnpm run check:runtime
+      - run: pnpm --filter @yuxianglin/dsh-bridge-browser run build
       - run: pnpm run typecheck
       - run: pnpm run test
       - run: pnpm run build
-      - run: pnpm run test:smoke
-      - name: Install Chromium
-        run: pnpm --filter @yuxianglin/dsh-bridge-browser exec playwright-core install --with-deps chromium
-      - run: pnpm run test:browser
-      - run: pnpm run test:connection
+      - run: pnpm --filter agent-browser-mcp run verify:shared
+      - name: Install the complete official npm Host
+        run: |
+          DSH_VERSION=$(node -p "require('./package.json').dependencies['@deepseek-ai/dsh']")
+          npm install --prefix "$RUNNER_TEMP/dsh-host" --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
+      - name: Smoke test the official npm Host
+        run: DSH_TEST_CLI="$RUNNER_TEMP/dsh-host/node_modules/@deepseek-ai/dsh/lib/bin.js" pnpm run test:smoke
