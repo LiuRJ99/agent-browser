@@ -1,6 +1,6 @@
 {
   "name": "agent-browser-mcp",
-  "version": "0.1.21-dev.1",
+  "version": "0.1.23-dev.1",
   "private": true,
   "description": "Standalone MCP host for agent-browser",
   "type": "module",

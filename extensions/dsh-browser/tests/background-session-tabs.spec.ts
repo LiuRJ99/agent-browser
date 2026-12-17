@@ -482,6 +482,62 @@ describe('per-session tab management and isolation', () => {
     expect(affinityStates(panel.postMessage).at(-1)?.controlled?.tabId).toBe(11)
   })
 
+  it('routes a standalone MCP open into a named background group after approval', async () => {
+    const mock = mockChrome({ nativeTabGroups: true })
+    vi.stubGlobal('fetch', async () => Response.json({ wsUrl: 'ws://127.0.0.1:3080/ext/bridge' }))
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    mock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(0) })
+    const ws = FakeWebSocket.instances.at(-1)!
+    ws.open()
+    await Promise.resolve()
+    ws.receive({ t: 'hello.ok', caps: { gateway: false, textOnly: true, snapshotMaxChars: 32000, maxInteractiveItems: 60 } })
+    await vi.waitFor(() => { expect(panel.postMessage).toHaveBeenCalledWith(expect.objectContaining({ state: 'connected' })) })
+    ws.receive({ t: 'tool.call', id: 'mcp-open', sessionId: 'one', name: 'browser_open_tab',
+      args: { url: 'https://opened.example/path', groupTitle: 'Review' }, expiresAt: Date.now() + 10000 })
+    const approval = await vi.waitFor(() => {
+      const msg = panel.postMessage.mock.calls.map(([m]) => m).find(m => m.type === 'approval.request')
+      expect(msg).toBeDefined()
+      return msg
+    })
+    expect(mock.create).not.toHaveBeenCalled()
+    panel.onMessage.emit({ type: 'approval.response', id: approval.request.id, decision: 'allow-once' })
+    await vi.waitFor(() => { expect(mock.update).toHaveBeenCalledWith(11, { url: 'https://opened.example/path' }) })
+    mock.onMessage.emit({ type: 'DSH_CONTENT_READY' },
+      { tab: { id: 11 }, frameId: 0, url: 'https://opened.example/path' } as chrome.runtime.MessageSender, () => {})
+    await vi.waitFor(() => {
+      expect(ws.sent.map(raw => JSON.parse(raw))).toContainEqual(expect.objectContaining({ id: 'mcp-open', ok: true }))
+    })
+    expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ active: false }))
+    expect(mock.groups.get(mock.tabStore.get(11)!.groupId)?.title).toBe('Review')
+  })
+
+  it('isolates MCP clients by connection, not title, and never adopts or closes existing tabs', async () => {
+    const mock = mockChrome({ nativeTabGroups: true })
+    const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')
+    const resolveTitle = vi.fn()
+    const groups = new SessionTabGroups({ resolveTitle })
+    const first = await groups.createTab('mcp:one', {})
+    expect(mock.groups.get(first.groupId)?.title).toBe('MCP · one')
+    expect(first.active).toBe(false)
+    await groups.rememberTitle('mcp:one', 'Review')
+    await groups.rememberTitle('mcp:two', 'Review')
+    const second = await groups.createTab('mcp:one', { active: true })
+    const other = await groups.createTab('mcp:two', {})
+    expect(second.active).toBe(true)
+    expect(second.groupId).toBe(first.groupId)
+    expect(other.groupId).not.toBe(first.groupId)
+    expect(mock.groups.get(first.groupId)?.title).toBe('Review')
+    expect(mock.groups.get(other.groupId)?.title).toBe('Review')
+    expect(resolveTitle).not.toHaveBeenCalled()
+    await groups.release('mcp:one')
+    expect(await groups.get('mcp:one')).toBeUndefined()
+    expect(mock.tabStore.get(first.id!)?.groupId).toBe(first.groupId)
+    expect((await groups.get('mcp:two'))?.id).toBe(other.groupId)
+  })
+
   it('creates one expanded group for concurrent opens and preserves manual collapse after restore', async () => {
     const chromeMock = mockChrome({ nativeTabGroups: true })
     const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')

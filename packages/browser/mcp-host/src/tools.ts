@@ -137,10 +137,11 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_open_tab',
-    description: 'Open an HTTP(S) URL in a new controlled tab. Set active:false to keep the current tab in front.',
+    description: 'Open an HTTP(S) URL in a new controlled tab. Chrome groups tabs by MCP connection. When known, supply a short role or task name as groupTitle.',
     inputSchema: objectSchema({
       url: { type: 'string', description: 'Complete http or https URL.' },
-      active: { type: 'boolean', description: 'Set true to show the tab. Defaults to true outside controlled agent sessions.' },
+      active: { type: 'boolean', description: 'Set true to show the tab. Defaults to false with Chrome tab groups.' },
+      groupTitle: { type: 'string', maxLength: 80, description: 'Optional public Chrome group label for this connection. Omit to keep its title. Do not include secrets.' },
     }, ['url']),
     annotations: NAVIGATE,
   },

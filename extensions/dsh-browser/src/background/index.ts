@@ -1346,6 +1346,7 @@ function handleMcpFrame(client: BridgeClient, frame: ServerFrame): void {
     if (typeof id !== 'string') return
     const sid = 'mcp:' + id
     mcpTargets.delete(sid)
+    void sessionTabGroups.release(sid)
     mcpMissing.delete(sid)
     sessionAdvancedPermissions.delete(sid)
     sessionTrustedActionOrigins.delete(sid)
@@ -1422,7 +1423,7 @@ async function withTab(tabId: number | undefined, sessionId: string | undefined,
 /** Route one tool.call frame back to the exact connection that dispatched it. */
 function routeToolCall(call: ToolCall, owner: BridgeClient, caps: BridgeCaps | null, mcpId?: string): void {
   if (!mcpId) recentSession.remember(call.sessionId)
-  const groupSessionId = mcpId ? undefined : call.groupSessionId ?? call.sessionId
+  const groupSessionId = mcpId ?? call.groupSessionId ?? call.sessionId
   if (!mcpId && call.groupTitle !== undefined) void sessionTabGroups.rememberTitle(groupSessionId, call.groupTitle)
   let calls = activeToolCalls.get(owner)
   if (!calls) activeToolCalls.set(owner, calls = new Map())
@@ -1514,14 +1515,19 @@ function routeToolCall(call: ToolCall, owner: BridgeClient, caps: BridgeCaps | n
     return
   }
   if (call.name === 'browser_open_tab') {
-    const openCall = !mcpId && sessionTabGroups.available && call.sessionId?.trim() && call.args.active === undefined
+    const openCall = sessionTabGroups.available && call.sessionId?.trim() && call.args.active === undefined
       ? { ...call, args: { ...call.args, active: false } }
       : call
     sendResult(resolveOpenTabWindow(call.sessionId, groupSessionId).then((target) => 'ok' in target
       ? target
       : dispatchOpenTab(
           openCall,
-          (active) => sessionTabGroups.createTab(groupSessionId, { url: 'about:blank', active, windowId: target.windowId }),
+          async (active) => {
+            if (mcpId && typeof call.args.groupTitle === 'string') {
+              await sessionTabGroups.rememberTitle(mcpId, call.args.groupTitle.trim().slice(0, 80))
+            }
+            return sessionTabGroups.createTab(groupSessionId, { url: 'about:blank', active, windowId: target.windowId })
+          },
           settings.sharePageContent,
           budget,
           (prompt) => authorizeToolCall(prompt, controller.signal, target.windowId, call.sessionId),

@@ -8,7 +8,7 @@
 
 桌面桥接插件在回环端口 `43189` 提供发现和 WebSocket 服务。Claude MCP 使用 `43190`。在 macOS 和 Linux 上，使用相同配置的多个 stdio 客户端共享一个监听器，分别绑定标签页。详见 [MCP 配置与验证](packages/browser/mcp-host/README.md)。
 
-当前版本为 `0.1.22-dev.1`，配套 DSH 插件为 `0.0.21-dev.1`。保留 `@yuxianglin/dsh-bridge-browser` 包名和 `extensions/dsh-browser` 目录以兼容已有安装。
+当前版本为 `0.1.23-dev.1`，配套 DSH 插件为 `0.0.21-dev.1`。保留 `@yuxianglin/dsh-bridge-browser` 包名和 `extensions/dsh-browser` 目录以兼容已有安装。
 
 ### 面板滚动修复
 

@@ -36,6 +36,18 @@ export class SessionTabGroups {
     }
   }
 
+  /** Drop connection metadata without closing or ungrouping the user’s tabs. */
+  async release(sessionId: string): Promise<void> {
+    await this.creating
+    const removed = this.ids.delete(sessionId)
+    if (this.titles.delete(sessionId) || removed) {
+      await chrome.storage.session.set({
+        [STORAGE_KEY]: Object.fromEntries(this.ids),
+        [TITLES_KEY]: Object.fromEntries(this.titles),
+      }).catch(() => {})
+    }
+  }
+
   async containsTab(tabId: number): Promise<boolean> {
     if (!this.available) return false
     await this.ready
@@ -121,7 +133,9 @@ export class SessionTabGroups {
   }
 
   private async createGroupedTab(sessionId: string, properties: chrome.tabs.CreateProperties): Promise<chrome.tabs.Tab> {
-    const group = await this.get(sessionId) ?? await this.adoptGroup(sessionId)
+    // MCP connections never adopt an unrelated Chrome group by display name.
+    const mcp = sessionId.startsWith('mcp:')
+    const group = await this.get(sessionId) ?? (mcp ? undefined : await this.adoptGroup(sessionId))
     const tab = await chrome.tabs.create(group === undefined ? properties : { ...properties, windowId: group.windowId })
     if (tab.id === undefined) return tab
     try {
@@ -135,10 +149,10 @@ export class SessionTabGroups {
           }),
           chrome.storage.session.set({ [STORAGE_KEY]: Object.fromEntries(this.ids) }),
         ])
-        if (!this.titles.has(sessionId)) this.refreshTitle(sessionId, id)
+        if (!mcp && !this.titles.has(sessionId)) this.refreshTitle(sessionId, id)
       } else {
         await chrome.tabs.group({ groupId: group.id, tabIds: tab.id })
-        if (group.title === formatGroupTitle(undefined, sessionId)) this.refreshTitle(sessionId, group.id)
+        if (!mcp && group.title === formatGroupTitle(undefined, sessionId)) this.refreshTitle(sessionId, group.id)
       }
       return await chrome.tabs.get(tab.id)
     } catch {
@@ -179,6 +193,7 @@ export class SessionTabGroups {
 export function formatGroupTitle(title: string | undefined, sessionId: string): string {
   const normalized = normalizeTitle(title)
   if (normalized !== undefined) return normalized
+  if (sessionId.startsWith('mcp:')) return 'MCP · ' + sessionId.slice(4).slice(-8)
   const label = sessionId.replace(/^session-/, '') || sessionId
   return `DSH · ${label.length > 16 ? label.slice(-8) : label}`
 }

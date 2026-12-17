@@ -1,6 +1,6 @@
 {
   "name": "agent-browser",
-  "version": "0.1.22-dev.1",
+  "version": "0.1.23-dev.1",
   "description": "Browser control for Claude Code, Claude Desktop and DSH",
   "author": "Yuxiang Lin",
   "license": "MIT",
