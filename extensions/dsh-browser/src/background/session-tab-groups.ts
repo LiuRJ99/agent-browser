@@ -36,16 +36,47 @@ export class SessionTabGroups {
     }
   }
 
-  /** Drop connection metadata without closing or ungrouping the user’s tabs. */
-  async release(sessionId: string): Promise<void> {
-    await this.creating
-    const removed = this.ids.delete(sessionId)
-    if (this.titles.delete(sessionId) || removed) {
+  /** Forget the connection without closing or moving any tabs. */
+  release(sessionId: string): Promise<void> {
+    return this.releaseConnections(sessionId)
+  }
+
+  releaseMcpConnections(): Promise<void> {
+    return this.releaseConnections()
+  }
+
+  private releaseConnections(sessionId?: string): Promise<void> {
+    this.creating = this.creating.then(async () => {
+      const sessions = sessionId ? [sessionId] : [...new Set([...this.titles.keys(), ...this.ids.keys()])].filter(id => id.startsWith('mcp:'))
+      if (!sessions.length) return
+      for (const sid of sessions) {
+        this.ids.delete(sid)
+        this.titles.delete(sid)
+      }
       await chrome.storage.session.set({
         [STORAGE_KEY]: Object.fromEntries(this.ids),
         [TITLES_KEY]: Object.fromEntries(this.titles),
       }).catch(() => {})
-    }
+    })
+    return this.creating
+  }
+
+  /** A task name survives transport reconnects and extension reloads. Never transfer tab control. */
+  private async resumeMcpGroup(sid: string, windowId?: number, boundTabId?: number): Promise<chrome.tabGroups.TabGroup | undefined> {
+    const title = this.titles.get(sid)
+    if (!title || typeof chrome.tabGroups.query !== 'function') return undefined
+    const occupied = new Set(this.ids.values())
+    const candidates = (await chrome.tabGroups.query({ windowId }).catch(() => []))
+      .filter(g => g.title === title && (windowId === undefined || g.windowId === windowId) && !occupied.has(g.id))
+    if (!candidates.length) return undefined
+    const bound = boundTabId === undefined ? undefined : await chrome.tabs.get(boundTabId).catch(() => undefined)
+    const active = candidates.length > 1 ? (await chrome.tabs.query({ active: true, windowId }).catch(() => []))[0] : undefined
+    const group = candidates.find(g => g.id === bound?.groupId)
+      ?? candidates.find(g => g.id === active?.groupId)
+      ?? candidates[0]!
+    this.ids.set(sid, group.id)
+    await chrome.storage.session.set({ [STORAGE_KEY]: Object.fromEntries(this.ids) }).catch(() => {})
+    return group
   }
 
   async containsTab(tabId: number): Promise<boolean> {
@@ -123,19 +154,18 @@ export class SessionTabGroups {
     }).catch(() => {})
   }
 
-  createTab(sessionId: string | undefined, properties: chrome.tabs.CreateProperties): Promise<chrome.tabs.Tab> {
+  createTab(sessionId: string | undefined, properties: chrome.tabs.CreateProperties, boundTabId?: number): Promise<chrome.tabs.Tab> {
     const sid = sessionId?.trim()
     if (!this.available || !sid) return chrome.tabs.create(properties)
     // Serialize placement so concurrent first opens share one group and storage write order.
-    const pending = this.creating.then(() => this.createGroupedTab(sid, { ...properties, active: properties.active ?? false }))
+    const pending = this.creating.then(() => this.createGroupedTab(sid, { ...properties, active: properties.active ?? false }, boundTabId))
     this.creating = pending.then(() => {}, () => {})
     return pending
   }
 
-  private async createGroupedTab(sessionId: string, properties: chrome.tabs.CreateProperties): Promise<chrome.tabs.Tab> {
-    // MCP connections never adopt an unrelated Chrome group by display name.
+  private async createGroupedTab(sessionId: string, properties: chrome.tabs.CreateProperties, boundTabId?: number): Promise<chrome.tabs.Tab> {
     const mcp = sessionId.startsWith('mcp:')
-    const group = await this.get(sessionId) ?? (mcp ? undefined : await this.adoptGroup(sessionId))
+    const group = await this.get(sessionId) ?? (mcp ? await this.resumeMcpGroup(sessionId, properties.windowId, boundTabId) : await this.adoptGroup(sessionId))
     const tab = await chrome.tabs.create(group === undefined ? properties : { ...properties, windowId: group.windowId })
     if (tab.id === undefined) return tab
     try {

@@ -129,7 +129,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_navigate',
-    description: 'Navigate the controlled tab to an HTTP(S) URL while preserving its login state.',
+    description: 'Replace the controlled page only for intentional in-tab navigation. For another document or independent URL, list tabs and attach to the matching tab or use browser_open_tab.',
     inputSchema: objectSchema({
       url: { type: 'string', description: 'Complete http or https URL.' },
     }, ['url']),
@@ -137,11 +137,11 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_open_tab',
-    description: 'Open an HTTP(S) URL in a new controlled tab. Chrome groups tabs by MCP connection. When known, supply a short role or task name as groupTitle.',
+    description: 'Open a distinct HTTP(S) page in a new controlled tab. First use browser_list_tabs and browser_attach_tab for an existing matching URL. Keep different documents side by side using the same stable task groupTitle.',
     inputSchema: objectSchema({
       url: { type: 'string', description: 'Complete http or https URL.' },
       active: { type: 'boolean', description: 'Set true to show the tab. Defaults to false with Chrome tab groups.' },
-      groupTitle: { type: 'string', maxLength: 80, description: 'Optional public Chrome group label for this connection. Omit to keep its title. Do not include secrets.' },
+      groupTitle: { type: 'string', maxLength: 80, description: 'Stable public task label. Repeat after reconnect to resume an available same-name Chrome group in this window. Do not include secrets.' },
     }, ['url']),
     annotations: NAVIGATE,
   },

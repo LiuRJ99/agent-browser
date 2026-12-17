@@ -538,6 +538,37 @@ describe('per-session tab management and isolation', () => {
     expect((await groups.get('mcp:two'))?.id).toBe(other.groupId)
   })
 
+  it('resumes a named group after disconnect and keeps both document URLs intact', async () => {
+    const mock = mockChrome({ nativeTabGroups: true })
+    const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')
+    const groups = new SessionTabGroups()
+    await groups.rememberTitle('mcp:first', 'jira-sheet-check')
+    const first = await groups.createTab('mcp:first', { url: 'https://docs.example/one' })
+    await groups.release('mcp:first')
+    await groups.rememberTitle('mcp:next', 'jira-sheet-check')
+    const next = await groups.createTab('mcp:next', { url: 'https://docs.example/two', windowId: 1 })
+    expect(next.groupId).toBe(first.groupId)
+    expect(next.id).not.toBe(first.id)
+    expect(mock.tabStore.get(first.id!)?.url).toBe('https://docs.example/one')
+    expect(next.url).toBe('https://docs.example/two')
+    expect(mock.groups.size).toBe(1)
+  })
+
+  it('prefers the bound document among duplicate names after a host disconnect', async () => {
+    const mock = mockChrome({ nativeTabGroups: true })
+    const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')
+    const groups = new SessionTabGroups()
+    for (const sid of ['mcp:a', 'mcp:b']) await groups.rememberTitle(sid, 'Review')
+    const first = await groups.createTab('mcp:a', {})
+    const second = await groups.createTab('mcp:b', {})
+    await groups.releaseMcpConnections()
+    await groups.rememberTitle('mcp:c', 'Review')
+    const third = await groups.createTab('mcp:c', { windowId: 1 }, second.id)
+    expect(third.groupId).toBe(second.groupId)
+    expect(third.groupId).not.toBe(first.groupId)
+    expect(mock.groups.size).toBe(2)
+  })
+
   it('creates one expanded group for concurrent opens and preserves manual collapse after restore', async () => {
     const chromeMock = mockChrome({ nativeTabGroups: true })
     const { SessionTabGroups } = await import('../src/background/session-tab-groups.ts')

@@ -1331,6 +1331,7 @@ function clearHostPermissions(mcp: boolean): void {
     }
   }
   if (mcp) {
+    void sessionTabGroups.releaseMcpConnections()
     mcpTargets.clear()
     mcpMissing.clear()
   }
@@ -1393,7 +1394,7 @@ function bindMcp(sid: string, tab: chrome.tabs.Tab): boolean {
 async function resolveMcpTab(sid: string, signal: AbortSignal): Promise<chrome.tabs.Tab | ToolAnswer> {
   await affinityReady
   const unavailable: ToolAnswer = { ok: false, error: { code: 'content-unavailable',
-    message: 'Select a tab with browser_attach_tab or open a new tab for this Claude client.' } }
+    message: 'Select a tab with browser_attach_tab or open a new tab for this MCP client.' } }
   if (mcpMissing.has(sid) || signal.aborted) return unavailable
   let id = mcpTargets.get(sid)
   if (id === undefined) {
@@ -1526,7 +1527,7 @@ function routeToolCall(call: ToolCall, owner: BridgeClient, caps: BridgeCaps | n
             if (mcpId && typeof call.args.groupTitle === 'string') {
               await sessionTabGroups.rememberTitle(mcpId, call.args.groupTitle.trim().slice(0, 80))
             }
-            return sessionTabGroups.createTab(groupSessionId, { url: 'about:blank', active, windowId: target.windowId })
+            return sessionTabGroups.createTab(groupSessionId, { url: 'about:blank', active, windowId: target.windowId }, mcpId ? mcpTargets.get(mcpId) : undefined)
           },
           settings.sharePageContent,
           budget,

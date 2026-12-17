@@ -202,11 +202,14 @@ Pass `active: true` to focus the new tab. Set `groupTitle` to a short public
 role or task label (up to 80 characters). Omit it to keep the current name.
 `browser_list_tabs` marks group members with `inSessionGroup: true`.
 
-Each MCP client connection owns one group. A reconnect gets a fresh group even
-with the same label. Closing the connection leaves existing tabs in place.
-Attaching an existing tab does not move it. Thread isolation depends on the
-host providing separate MCP connections. Browsers without tab groups keep
-their existing tab behavior.
+Repeat the task label after reconnect or extension reload to resume an exact
+match in the current window. Groups assigned to other live clients are skipped.
+Among duplicate names, the attached tab's group wins, then the active tab's
+group, then the first match. Existing tabs are never moved or closed.
+Only the visual grouping is recovered. Each client chooses its own target
+and receives its own approvals. List tabs first and attach to an existing
+document by URL. Open distinct documents in separate tabs with the same
+label. Use navigation only to intentionally replace the current page.
 
 ## Approvals without a panel
 

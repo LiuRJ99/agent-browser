@@ -444,7 +444,7 @@ export function ApprovalDialog({
         </div>
         <div className="approval-detail">
           <span>{copy.approval.request}</span>
-          <strong>{request.sessionId?.startsWith('mcp:') ? 'Claude · ' + request.sessionId.slice(-8) + ' — ' : ''}{request.summary}</strong>
+          <strong>{request.sessionId?.startsWith('mcp:') ? 'MCP · ' + request.sessionId.slice(-8) + ' — ' : ''}{request.summary}</strong>
         </div>
         <div className="approval-origins">
           <span>{copy.approval.origins}</span>
@@ -1802,17 +1802,19 @@ export function App(): React.JSX.Element {
     }
     return ' · ' + messages[reason]
   }
-  const primaryName = hosts?.mode === 'custom' ? copy.settings.bridgeHostCustom : hosts?.mode === 'mcp' ? 'Claude' : 'DSH'
+  const primaryName = hosts?.mode === 'custom' ? copy.settings.bridgeHostCustom : hosts?.mode === 'mcp' ? 'MCP' : 'DSH'
   const connections = [{ name: primaryName, state, failure: hosts?.failure }]
   if (hosts?.mode === 'both') {
-    connections.push({ name: 'Claude', state: hosts.mcp ?? 'stopped', failure: hosts.mcpFailure })
+    connections.push({ name: 'MCP', state: hosts.mcp ?? 'stopped', failure: hosts.mcpFailure })
   }
   const hostStatus = (
     <div className="host-status" role="status">
       {connections.map(host => (
         <span key={host.name} className={`connection ${host.failure ? 'failed' : host.state}`}>
           <i className={`dot ${host.state}`} aria-hidden="true" />
-          <span>{host.name} {copy.status[host.state]}{failureText(host.failure)}</span>
+          <span>{host.name === 'MCP' && host.state === 'reconnecting' && host.failure === 'unavailable'
+            ? (locale === 'zh' ? 'MCP 等待连接 · 服务未响应，请确认 Agent 会话已启动' : 'MCP waiting for connection · Service unavailable. Check that your agent session is running.')
+            : host.name + ' ' + copy.status[host.state] + failureText(host.failure)}</span>
         </span>
       ))}
     </div>
@@ -1840,7 +1842,7 @@ export function App(): React.JSX.Element {
               value={bridgeHost}
               onChange={(event) => selectBridgeHost(event.target.value as BridgeHostMode)}
             >
-              <option value="both">DSH + Claude Code / App</option>
+              <option value="both">DSH + MCP</option>
               <option value="dsh">{copy.settings.bridgeHostDsh}</option>
               <option value="mcp">{copy.settings.bridgeHostMcp}</option>
               <option value="custom">{copy.settings.bridgeHostCustom}</option>
@@ -1848,7 +1850,7 @@ export function App(): React.JSX.Element {
           </label>
           {hostStatus}
           {hosts?.targets.map(t => (
-            <div className="host-target" key={t.client}>Claude · {t.client} → {locale === 'zh' ? '标签页' : 'Tab'} {t.tabId}</div>
+            <div className="host-target" key={t.client}>MCP · {t.client} → {locale === 'zh' ? '标签页' : 'Tab'} {t.tabId}</div>
           ))}
           {bridgeHost === 'custom' && (
             <label>
@@ -1873,7 +1875,7 @@ export function App(): React.JSX.Element {
               />
             </label>
             {bridgeHost === 'both' && <label>
-              <span>Claude MCP Token</span>
+              <span>MCP Token</span>
               <input type="password" value={settings?.mcpToken ?? ''}
                 onChange={event => updateSettingsDraft({ mcpToken: event.target.value })} />
             </label>}
