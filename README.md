@@ -8,7 +8,9 @@ Control Chrome or Firefox from DSH, Claude Code and Claude Desktop. Choose **DSH
 
 The DSH plugin serves discovery and WebSocket traffic on loopback port `43189`. Claude MCP uses `43190`. On macOS and Linux, stdio clients with matching configuration share the listener and have independent tab bindings. See [MCP setup and verification](packages/browser/mcp-host/README.md).
 
-Version `0.1.24-dev.1` pairs with DSH plugin `0.0.21-dev.1`. The package identifier `@yuxianglin/dsh-bridge-browser` and directory `extensions/dsh-browser` remain stable for existing installs.
+Version `0.1.25-dev.1` pairs with DSH plugin `0.0.21-dev.1`. The package identifier `@yuxianglin/dsh-bridge-browser` and directory `extensions/dsh-browser` remain stable for existing installs.
+
+While the MCP service is starting, the panel waits and retries automatically. Select **Retry now** to skip the current delay. Authentication failures, failed handshakes and unexpected service responses appear separately. Background reconnection follows your auto-connect setting.
 
 ### Panel scrolling update
 

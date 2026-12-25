@@ -1823,9 +1823,10 @@ export function App(): React.JSX.Element {
   const failureText = (reason: HostStatus['failure']): string => {
     if (!reason) return ''
     const messages = {
+      'invalid-host': locale === 'zh' ? '本机服务响应与 MCP 不符' : 'Unexpected response from the local MCP host',
       unavailable: locale === 'zh' ? '服务未响应' : 'Service unavailable',
       replaced: locale === 'zh' ? '已由其他浏览器接管' : 'Another browser took over',
-      handshake: locale === 'zh' ? '等待握手或握手失败' : 'Waiting for handshake or rejected',
+      handshake: locale === 'zh' ? '握手失败' : 'Handshake failed',
       auth: locale === 'zh' ? '认证失败' : 'Authentication failed',
       '401': locale === 'zh' ? '401 需要认证' : '401 Authentication required',
       '403': locale === 'zh' ? '403 拒绝访问' : '403 Access denied',
@@ -1839,14 +1840,23 @@ export function App(): React.JSX.Element {
   }
   const hostStatus = (
     <div className="host-status" role="status">
-      {connections.map(host => (
-        <span key={host.name} className={`connection ${host.failure ? 'failed' : host.state}`}>
-          <i className={`dot ${host.state}`} aria-hidden="true" />
-          <span>{host.name === 'MCP' && host.state === 'reconnecting' && host.failure === 'unavailable'
-            ? (locale === 'zh' ? 'MCP 等待连接 · 服务未响应，请确认 Agent 会话已启动' : 'MCP waiting for connection · Service unavailable. Check that your agent session is running.')
-            : host.name + ' ' + copy.status[host.state] + failureText(host.failure)}</span>
-        </span>
-      ))}
+      {connections.map(host => {
+        const waiting = host.name === 'MCP' && host.state === 'reconnecting' && host.failure === 'unavailable'
+        const failure = waiting || host.state === 'connecting' ? undefined : host.failure
+        return (
+          <span key={host.name} className={`connection ${failure ? 'failed' : host.state}`}>
+            <i className={`dot ${host.state}`} aria-hidden="true" />
+            <span>{waiting
+              ? (locale === 'zh' ? 'MCP 等待服务启动，自动重试中' : 'Waiting for MCP service. Retrying automatically.')
+              : host.name + ' ' + copy.status[host.state] + failureText(failure)}</span>
+            {waiting && (
+              <button type="button" className="mcp-retry" onClick={() => {
+                void api.retryMcp().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+              }}>{locale === 'zh' ? '立即重试' : 'Retry now'}</button>
+            )}
+          </span>
+        )
+      })}
     </div>
   )
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession

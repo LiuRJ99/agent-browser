@@ -136,6 +136,7 @@ export interface PanelApi {
   /** Name this session's Chrome tab group after the durable session title. */
   reportSessionTitle(sessionId: string, title: string): Promise<void>
   updateSettings(settings: Partial<PanelSettings>): Promise<void>
+  retryMcp(): Promise<void>
   requestStatus(): Promise<void>
 }
 
@@ -461,6 +462,9 @@ export function connectPanel(): PanelApi {
           reject(connectionError(cause))
         })
       })
+    },
+    retryMcp() {
+      return send({ type: 'mcp.retry' })
     },
     requestStatus() {
       return send({ type: 'request-status' })

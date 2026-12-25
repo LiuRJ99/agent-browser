@@ -27,7 +27,7 @@ import {
 export function createMcpServer(bridge: StandaloneBridgeServer, config: Config): Server {
   const sessionId = randomUUID()
   const server = new Server(
-    { name: 'agent-browser-mcp', version: '0.1.24-dev.1' },
+    { name: 'agent-browser-mcp', version: '0.1.25-dev.1' },
     { capabilities: { tools: {} } },
   )
 

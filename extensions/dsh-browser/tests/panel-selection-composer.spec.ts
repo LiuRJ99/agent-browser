@@ -67,6 +67,7 @@ describe('attaching a page selection in the composer', () => {
       setActiveSession: vi.fn(async () => {}),
       reportSessionTitle: vi.fn(async () => {}),
       updateSettings: vi.fn(async () => {}),
+      retryMcp: vi.fn(async () => {}),
       requestStatus: vi.fn(async () => {}),
     }
     root = createRoot(document.querySelector('#root')!)

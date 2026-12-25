@@ -445,6 +445,80 @@ describe('host isolation', () => {
     await tick()
   }
 
+  it('waits for MCP startup, retries on demand, then reconnects after a host restart without disturbing DSH', async () => {
+    vi.useFakeTimers()
+    const mock = mockChrome({ settings: { bridgeHost: 'both', bridgeUrl: '' } })
+    let online = false
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (new URL(input).port === '43189') return Response.json({ wsUrl: dsh })
+      if (!online) throw new TypeError('connection refused')
+      return Response.json({ wsUrl: mcp })
+    })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    mock.onConnect.emit(panel.port)
+    await tick()
+    expect(FakeWebSocket.instances.map(s => s.url)).toEqual([dsh])
+    const primary = FakeWebSocket.instances[0]!
+    await handshake(primary)
+    expect(panel.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'connected', hosts: expect.objectContaining({ mcp: 'reconnecting', mcpFailure: 'unavailable' }),
+    }))
+    online = true
+    panel.onMessage.emit({ type: 'mcp.retry' })
+    panel.onMessage.emit({ type: 'mcp.retry' })
+    await tick()
+    const first = FakeWebSocket.instances[1]!
+    await handshake(first)
+    panel.onMessage.emit({ type: 'mcp.retry' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(FakeWebSocket.instances.map(s => s.url)).toEqual([dsh, mcp])
+    online = false
+    first.close(1001)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    online = true
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(FakeWebSocket.instances.map(s => s.url)).toEqual([dsh, mcp, mcp])
+    await handshake(FakeWebSocket.instances[2]!)
+    expect(primary.readyState).toBe(FakeWebSocket.OPEN)
+    expect(panel.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'connected', hosts: expect.objectContaining({ mcp: 'connected', mcpFailure: undefined }),
+    }))
+  })
+
+  it('rejects an unexpected MCP endpoint, preserves authentication failures and respects panel closure', async () => {
+    vi.useFakeTimers()
+    const mock = mockChrome({ settings: { bridgeHost: 'mcp', bridgeUrl: mcp } })
+    const probe = vi.fn()
+      .mockResolvedValueOnce(Response.json({ wsUrl: dsh }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ wsUrl: mcp }))
+    vi.stubGlobal('fetch', probe)
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    mock.onConnect.emit(panel.port)
+    for (const failure of ['invalid-host', '403', 'unavailable']) {
+      await tick()
+      expect(FakeWebSocket.instances).toHaveLength(0)
+      expect(panel.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+        state: 'reconnecting', hosts: expect.objectContaining({ failure }),
+      }))
+      panel.onMessage.emit({ type: 'mcp.retry' })
+    }
+    await tick()
+    expect(FakeWebSocket.instances.map(s => s.url)).toEqual([mcp])
+    const socket = FakeWebSocket.instances[0]!
+    await handshake(socket)
+    panel.onDisconnect.emit()
+    socket.close(1001)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(probe).toHaveBeenCalledTimes(4)
+  })
+
   it('never discovers Claude for DSH and retries an explicit save after a replacement', async () => {
     vi.useFakeTimers()
     const mock = mockChrome()

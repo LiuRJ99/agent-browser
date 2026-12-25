@@ -482,6 +482,16 @@ textarea:focus-visible {
   background: #ebf8f2;
 }
 
+.mcp-retry {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .connection.failed {
   color: var(--danger);
   background: var(--danger-soft);

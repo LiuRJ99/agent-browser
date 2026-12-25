@@ -3,7 +3,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BridgeState } from '../src/background/bridge.ts'
 import type { PanelApi } from '../src/panel/api.ts'
 
 let panelApi: PanelApi
@@ -16,7 +15,7 @@ import { App } from '../src/panel/App.tsx'
 
 describe('panel session transitions', () => {
   let root: Root
-  let onStatus: ((state: BridgeState, caps: null) => void) | undefined
+  let onStatus: Parameters<PanelApi['onStatus']>[0] | undefined
   let onResumeHint: ((sessionId: string | null) => void) | undefined
 
   beforeEach(() => {
@@ -68,6 +67,7 @@ describe('panel session transitions', () => {
         .mockRejectedValueOnce(new Error('runtime port unavailable')),
       reportSessionTitle: vi.fn(async () => {}),
       updateSettings: vi.fn(async () => {}),
+      retryMcp: vi.fn(async () => {}),
       requestStatus: vi.fn(async () => {}),
     }
 
@@ -78,6 +78,29 @@ describe('panel session transitions', () => {
     await act(async () => { root.unmount() })
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('shows MCP startup as waiting, but keeps rejected connections visible as errors', async () => {
+    await act(async () => { root.render(createElement(App)) })
+    await act(async () => {
+      onStatus?.('stopped', null, { mode: 'both', targets: [], mcp: 'reconnecting', mcpFailure: 'unavailable' })
+    })
+    const retry = document.querySelector<HTMLButtonElement>('.host-status .mcp-retry')!
+    expect(retry.closest('.connection')?.classList.contains('failed')).toBe(false)
+    await act(async () => { retry.click() })
+    expect(panelApi.retryMcp).toHaveBeenCalledOnce()
+    expect(panelApi.updateSettings).not.toHaveBeenCalled()
+    await act(async () => {
+      onStatus?.('connecting', null, { mode: 'mcp', targets: [], failure: 'handshake' })
+    })
+    expect(document.querySelector('.host-status .failed')).toBeNull()
+    for (const failure of ['auth', '403', 'handshake', 'invalid-host'] as const) {
+      await act(async () => {
+        onStatus?.('reconnecting', null, { mode: 'mcp', targets: [], failure })
+      })
+      expect(document.querySelector('.host-status .failed')?.textContent).toContain('MCP')
+      expect(document.querySelector('.mcp-retry')).toBeNull()
+    }
   })
 
   it('releases the controls and surfaces an activation failure', async () => {

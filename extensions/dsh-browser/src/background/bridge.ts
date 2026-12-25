@@ -41,9 +41,10 @@ const REDISCOVER_AFTER_FAILURES = 3
  * Owns one WebSocket connection generation and the reconnect loop.
  */
 export class BridgeClient {
-  failure: 'replaced' | 'auth' | 'handshake' | 'unavailable' | '401' | '403' | undefined
+  failure: 'replaced' | 'auth' | 'handshake' | 'unavailable' | 'invalid-host' | '401' | '403' | undefined
   private ws: WebSocket | null = null
   private attempt = 0
+  private wakeRetry?: () => void
   private running = false
   /** Per-start generation token: a new start() invalidates any in-flight loop. */
   private generation = 0
@@ -82,6 +83,7 @@ export class BridgeClient {
   /** Stop the loop and close the current socket. */
   stop(): void {
     this.running = false
+    this.wakeRetry?.()
     this.clearAckTimer()
     this.ws?.close()
     this.ws = null
@@ -261,7 +263,20 @@ export class BridgeClient {
     this.attempt += 1
     const cap = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, this.attempt - 1))
     const delay = cap / 2 + Math.random() * (cap / 2)
-    await new Promise<void>((resolve) => { setTimeout(resolve, delay) })
+    await new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer)
+        this.wakeRetry = undefined
+        resolve()
+      }
+      const timer = setTimeout(wake, delay)
+      this.wakeRetry = wake
+    })
+  }
+
+  /** Wake only a pending backoff. Never restart a live or replaced connection. */
+  retryNow(): void {
+    this.wakeRetry?.()
   }
 
   private clearAckTimer(): void {

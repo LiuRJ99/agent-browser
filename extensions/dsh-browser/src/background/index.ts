@@ -17,6 +17,7 @@
  *   panel → bg: { type: 'panel.window', windowId }
  *   panel → bg: { type: 'selection.clear', selection? }
  *   panel → bg: { type: 'request-status' }
+ *   panel → bg: { type: 'mcp.retry' }
  *   bg → panel: { type: 'rpc.result', id, ok, result? | error? }
  *   bg → panel: { type: 'respond.result', id, ok, result? | error? }
  *   bg → panel: { type: 'status', state: BridgeState, caps? }
@@ -170,12 +171,16 @@ async function probeBridge(url: string, client: BridgeClient): Promise<boolean> 
     target.pathname = BRIDGE_CONFIG_PATH
     target.search = ''
     target.hash = ''
-    const response = await fetch(target, { signal: AbortSignal.timeout(1_500) })
+    const standalone = url === MCP_BRIDGE_URL
+    const response = await fetch(target, { signal: AbortSignal.timeout(1_500), cache: 'no-store' })
+    if (standalone && response.status !== 503) client.failure = 'invalid-host'
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) client.failure = response.status === 401 ? '401' : '403'
       return false
     }
     const body = await response.json() as { wsUrl?: unknown }
+    // The MCP preset has a fixed endpoint. DSH discovery can advertise a different port.
+    if (standalone) return !response.redirected && body.wsUrl === MCP_BRIDGE_URL
     return typeof body.wsUrl === 'string' && body.wsUrl.startsWith('ws://')
   } catch {
     return false
@@ -2110,6 +2115,10 @@ chrome.runtime.onConnect.addListener((port) => {
         })
         break
       }
+      case 'mcp.retry':
+        if (selectedHost() === 'both') secondary?.retryNow()
+        else if (selectedHost() === 'mcp') bridge?.retryNow()
+        break
       case 'request-status':
         try {
           port.postMessage({ type: 'status', state: currentBridgeState(), caps, hosts: hostStatus() })
