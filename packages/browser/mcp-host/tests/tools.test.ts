@@ -24,6 +24,14 @@ async function tempDir(): Promise<string> {
 }
 
 describe('tool definitions', () => {
+  it('explains the approval window and independent client bindings', () => {
+    const attach = TOOL_DEFINITIONS.find(tool => tool.name === 'browser_attach_tab')
+    expect(attach?.description).toContain('BEFORE calling')
+    expect(attach?.description).toContain('60s')
+    expect(attach?.description).toContain('agent-browser side panel')
+    expect(attach?.description).toContain('Each MCP client binds independently')
+  })
+
   it('exposes all 24 browser tools with unique names', () => {
     expect(TOOL_DEFINITIONS).toHaveLength(24)
     const names = TOOL_DEFINITIONS.map((tool) => tool.name)

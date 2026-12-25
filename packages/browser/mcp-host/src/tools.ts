@@ -60,6 +60,8 @@ const WRITE = { readOnlyHint: false, destructiveHint: true } as const
 const OBSERVE = { readOnlyHint: false, destructiveHint: false } as const
 const NAVIGATE = { readOnlyHint: false, destructiveHint: true, openWorldHint: true } as const
 
+const APPROVAL_HINT = 'If approval may be needed, alert the user BEFORE calling. The user has 60s to decide in the agent-browser side panel. Expired requests require a new call. '
+
 /** The 24 tools mirrored from the DSH bridge plugin. */
 export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   {
@@ -75,7 +77,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_click',
-    description: 'Click an element from the latest browser_snapshot by index; include frame for an iframe target.',
+    description: APPROVAL_HINT + 'Click an element from the latest browser_snapshot by index; include frame for an iframe target.',
     inputSchema: objectSchema({
       index: { type: 'number', description: 'Element index from the browser_snapshot inventory.' },
       frame: FRAME_PARAMETER,
@@ -84,7 +86,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_type',
-    description: 'Append text to a field from browser_snapshot, or clear it first with replace=true. Include frame for an iframe target. Sensitive values are never returned.',
+    description: APPROVAL_HINT + 'Append text to a field from browser_snapshot, or clear it first with replace=true. Include frame for an iframe target. Sensitive values are never returned.',
     inputSchema: objectSchema({
       index: { type: 'number', description: 'Form-field index from the browser_snapshot forms inventory.' },
       frame: FRAME_PARAMETER,
@@ -95,7 +97,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_upload_file',
-    description: 'Upload local PNG/JPEG/WebP files into a file input by snapshot index; absolute paths only; approval is required unless the destination origin is trusted.',
+    description: APPROVAL_HINT + 'Upload local PNG/JPEG/WebP files into a file input by snapshot index; absolute paths only; approval is required unless the destination origin is trusted.',
     inputSchema: objectSchema({
       index: { type: 'number', description: 'File input element index from the browser_snapshot inventory.' },
       files: {
@@ -110,7 +112,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_press',
-    description: 'Send one key press, such as Enter, Tab, Escape, an arrow, Backspace, or Delete.',
+    description: APPROVAL_HINT + 'Send one key press, such as Enter, Tab, Escape, an arrow, Backspace, or Delete.',
     inputSchema: objectSchema({
       key: { type: 'string', description: 'Key name using KeyboardEvent.key semantics.' },
       frame: FRAME_PARAMETER,
@@ -129,7 +131,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_navigate',
-    description: 'Replace the controlled page only for intentional in-tab navigation. For another document or independent URL, list tabs and attach to the matching tab or use browser_open_tab.',
+    description: APPROVAL_HINT + 'Replace the controlled page only for intentional in-tab navigation. For another document or independent URL, list tabs and attach to the matching tab or use browser_open_tab.',
     inputSchema: objectSchema({
       url: { type: 'string', description: 'Complete http or https URL.' },
     }, ['url']),
@@ -137,7 +139,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_open_tab',
-    description: 'Open a distinct HTTP(S) page in a new controlled tab. First use browser_list_tabs and browser_attach_tab for an existing matching URL. Keep different documents side by side using the same stable task groupTitle.',
+    description: APPROVAL_HINT + 'Open a distinct HTTP(S) page in a new controlled tab. First use browser_list_tabs and browser_attach_tab for an existing matching URL. Keep different documents side by side using the same stable task groupTitle.',
     inputSchema: objectSchema({
       url: { type: 'string', description: 'Complete http or https URL.' },
       active: { type: 'boolean', description: 'Set true to show the tab. Defaults to false with Chrome tab groups.' },
@@ -153,7 +155,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_follow_tab',
-    description: 'Follow an open tab by the tabId returned by browser_list_tabs without activating other sessions.',
+    description: APPROVAL_HINT + 'Follow an open tab by the tabId returned by browser_list_tabs without activating other sessions.',
     inputSchema: objectSchema({
       tabId: { type: 'number', description: 'Stable tabId returned by browser_list_tabs.' },
     }, ['tabId']),
@@ -161,7 +163,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_close_tab',
-    description: 'Close an open tab by the tabId returned by browser_list_tabs.',
+    description: APPROVAL_HINT + 'Close an open tab by the tabId returned by browser_list_tabs.',
     inputSchema: objectSchema({
       tabId: { type: 'number', description: 'Stable tabId returned by browser_list_tabs.' },
     }, ['tabId']),
@@ -169,19 +171,19 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_back',
-    description: 'Go back to the previous page.',
+    description: APPROVAL_HINT + 'Go back to the previous page.',
     inputSchema: objectSchema({}),
     annotations: NAVIGATE,
   },
   {
     name: 'browser_forward',
-    description: 'Go forward to the next page.',
+    description: APPROVAL_HINT + 'Go forward to the next page.',
     inputSchema: objectSchema({}),
     annotations: NAVIGATE,
   },
   {
     name: 'browser_reload',
-    description: 'Reload the current page.',
+    description: APPROVAL_HINT + 'Reload the current page.',
     inputSchema: objectSchema({}),
     annotations: NAVIGATE,
   },
@@ -205,7 +207,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_click_text',
-    description: 'Click an element by visible text or CSS selector, bypassing the numbered inventory. Prefer browser_click by index.',
+    description: APPROVAL_HINT + 'Click an element by visible text or CSS selector, bypassing the numbered inventory. Prefer browser_click by index.',
     inputSchema: objectSchema({
       text: { type: 'string', description: 'Substring of the element\'s visible text to match.' },
       selector: { type: 'string', description: 'CSS selector of the element to click.' },
@@ -236,7 +238,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_eval',
-    description: 'Run a JavaScript expression in the page DOM and return its value as text. Use as a last resort; prefer typed tools.',
+    description: APPROVAL_HINT + 'Run a JavaScript expression in the page DOM and return its value as text. Use as a last resort; prefer typed tools.',
     inputSchema: objectSchema({
       expression: { type: 'string', description: 'JavaScript expression; its value is returned as text.' },
       frame: FRAME_PARAMETER,
@@ -272,7 +274,7 @@ export const TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   },
   {
     name: 'browser_attach_tab',
-    description: 'Attach this session to an existing open browser tab by tabId (from browser_list_tabs). All subsequent browser actions in this session will operate on that tab.',
+    description: APPROVAL_HINT + 'Each MCP client binds independently. Attach this session to an existing open browser tab by tabId (from browser_list_tabs). All subsequent browser actions in this session will operate on that tab.',
     inputSchema: objectSchema({
       tabId: { type: 'number', description: 'The numeric tab ID to attach to.' },
     }, ['tabId']),

@@ -2,12 +2,15 @@ import type { ApprovalDecision, ApprovalPrompt, ApprovalRequest } from '../secur
 
 export type ApprovalRequestResult =
   | { status: 'decision'; decision: ApprovalDecision }
-  | { status: 'unavailable' | 'timed-out' | 'cancelled' }
+  | { status: 'unavailable' | 'timed-out' | 'timeout-no-panel' | 'timeout-unconfirmed' | 'cancelled' }
 
 interface PendingApproval {
   request: ApprovalRequest
   windowId: number
   resolve: (result: ApprovalRequestResult) => void
+  delivered: boolean
+  displayed: boolean
+  fallback?: ReturnType<typeof setTimeout>
   timer: ReturnType<typeof setTimeout>
 }
 
@@ -15,7 +18,8 @@ interface ApprovalCoordinatorCallbacks {
   deliver: (request: ApprovalRequest) => boolean
   notify: (request: ApprovalRequest, windowId: number) => void
   clearNotification: (id: string) => void
-  resolved: (id: string) => void
+  countChanged?: (count: number) => void
+  resolved: (id: string, expired?: boolean) => void
 }
 
 /** Time allowed for a user to reopen the panel and decide. */
@@ -40,6 +44,7 @@ export class ApprovalCoordinator {
     const request: ApprovalRequest = {
       ...prompt,
       id: crypto.randomUUID(),
+      expiresAt: Date.now() + this.timeoutMs,
       ...(sessionId === undefined ? {} : { sessionId }),
     }
     return new Promise((resolve) => {
@@ -48,18 +53,41 @@ export class ApprovalCoordinator {
         signal.removeEventListener('abort', onAbort)
         resolve(result)
       }
-      const timer = setTimeout(() => { this.settle(request.id, { status: 'timed-out' }) }, this.timeoutMs)
-      this.pending.set(request.id, { request, windowId, resolve: resolveWithCleanup, timer })
+      const timer = setTimeout(() => this.expire(request.id), this.timeoutMs)
+      const entry: PendingApproval = {
+        request, windowId, resolve: resolveWithCleanup, timer, delivered: false, displayed: false,
+      }
+      this.pending.set(request.id, entry)
+      this.callbacks.countChanged?.(this.pending.size)
       signal.addEventListener('abort', onAbort, { once: true })
       if (signal.aborted) {
         this.settle(request.id, { status: 'cancelled' })
         return
       }
-      if (!this.callbacks.deliver(request)) this.callbacks.notify(request, windowId)
+      entry.delivered = this.callbacks.deliver(request)
+      if (!entry.delivered) this.callbacks.notify(request, windowId)
+      else entry.fallback = setTimeout(() => this.callbacks.notify(request, windowId), 3000)
     })
   }
 
+  displayed(id: string): void {
+    const entry = this.pending.get(id)
+    if (!entry) return
+    entry.displayed = true
+    clearTimeout(entry.fallback)
+    this.callbacks.clearNotification(id)
+  }
+
+  private expire(id: string): void {
+    const entry = this.pending.get(id)
+    if (!entry) return
+    this.settle(id, { status: entry.displayed ? 'timed-out'
+      : entry.delivered ? 'timeout-unconfirmed' : 'timeout-no-panel' })
+  }
+
   respond(id: string, decision: ApprovalDecision): void {
+    const deadline = this.pending.get(id)?.request.expiresAt
+    if (deadline !== undefined && Date.now() >= deadline) return this.expire(id)
     this.settle(id, { status: 'decision', decision })
   }
 
@@ -79,14 +107,15 @@ export class ApprovalCoordinator {
 
   /** Re-send every live request after a panel has installed its listeners. */
   replay(deliver: (request: ApprovalRequest) => boolean): void {
-    for (const { request } of this.pending.values()) {
-      if (deliver(request)) this.callbacks.clearNotification(request.id)
+    for (const entry of this.pending.values()) {
+      if (deliver(entry.request)) entry.delivered = true
     }
   }
 
   /** Notify for requests that lost their final visible panel. */
   notifyPending(): void {
-    for (const { request, windowId } of this.pending.values()) {
+    for (const { request, windowId, fallback } of this.pending.values()) {
+      clearTimeout(fallback)
       this.callbacks.notify(request, windowId)
     }
   }
@@ -100,8 +129,12 @@ export class ApprovalCoordinator {
     if (pending === undefined) return
     this.pending.delete(id)
     clearTimeout(pending.timer)
+    clearTimeout(pending.fallback)
+    this.callbacks.countChanged?.(this.pending.size)
     pending.resolve(result)
     this.callbacks.clearNotification(id)
-    this.callbacks.resolved(id)
+    if (result.status === 'decision' || result.status === 'cancelled' || result.status === 'unavailable') {
+      this.callbacks.resolved(id)
+    } else this.callbacks.resolved(id, true)
   }
 }

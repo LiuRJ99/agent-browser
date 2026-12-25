@@ -2467,6 +2467,18 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
+.approval-expired {
+  position: fixed;
+  z-index: 100;
+  inset: auto 12px 12px;
+  padding: 12px;
+  border: 1px solid #e9b949;
+  border-radius: 10px;
+  color: #713f12;
+  background: #fffbeb;
+  cursor: pointer;
+}
+
 .approval-backdrop {
   position: fixed;
   z-index: 1000;
@@ -2482,7 +2494,8 @@ textarea:focus-visible {
 .approval-dialog {
   position: relative;
   width: min(100%, 380px);
-  overflow: hidden;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -2574,6 +2587,7 @@ textarea:focus-visible {
 }
 
 .approval-detail strong {
+  overflow-wrap: anywhere;
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 650;

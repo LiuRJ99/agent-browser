@@ -65,6 +65,7 @@ interface ApprovalRequestMessage {
 
 interface ApprovalResolvedMessage {
   type: 'approval.resolved'
+  expired?: boolean
   id: string
 }
 
@@ -119,7 +120,8 @@ export interface PanelApi {
   onStatus(callback: (state: BridgeState, caps: BridgeCaps | null, hosts?: HostStatus) => void): () => void
   onEvent(callback: (frame: ServerFrame) => void): () => void
   onApprovalRequest(callback: (request: ApprovalRequest) => void): () => void
-  onApprovalResolved(callback: (id: string) => void): () => void
+  reportApprovalDisplayed(id: string): Promise<void>
+  onApprovalResolved(callback: (id: string, expired?: boolean) => void): () => void
   onTabAffinity(callback: (state: TabAffinityState) => void): () => void
   onSelection(callback: (selection: PageSelection | null) => void): () => void
   onSessionResumeHint(callback: (sessionId: string | null) => void): () => void
@@ -156,7 +158,7 @@ export function connectPanel(): PanelApi {
   const statusListeners = new Set<(state: BridgeState, caps: BridgeCaps | null, hosts?: HostStatus) => void>()
   const eventListeners = new Set<(frame: ServerFrame) => void>()
   const approvalListeners = new Set<(request: ApprovalRequest) => void>()
-  const approvalResolvedListeners = new Set<(id: string) => void>()
+  const approvalResolvedListeners = new Set<(id: string, expired?: boolean) => void>()
   const tabAffinityListeners = new Set<(state: TabAffinityState) => void>()
   const selectionListeners = new Set<(selection: PageSelection | null) => void>()
   const sessionResumeHintListeners = new Set<(sessionId: string | null) => void>()
@@ -214,7 +216,7 @@ export function connectPanel(): PanelApi {
         for (const listener of approvalListeners) listener(msg.request)
         break
       case 'approval.resolved':
-        for (const listener of approvalResolvedListeners) listener(msg.id)
+        for (const listener of approvalResolvedListeners) listener(msg.id, msg.expired)
         break
       case 'tab-affinity':
         for (const listener of tabAffinityListeners) listener(msg.state)
@@ -408,6 +410,9 @@ export function connectPanel(): PanelApi {
     onSessionResumeHint(callback) {
       sessionResumeHintListeners.add(callback)
       return () => { sessionResumeHintListeners.delete(callback) }
+    },
+    reportApprovalDisplayed(id) {
+      return send({ type: 'approval.displayed', id })
     },
     respondToApproval(id, decision) {
       return send({ type: 'approval.response', id, decision })

@@ -415,14 +415,39 @@ function TabAffinityBanner({
 }
 
 export function ApprovalDialog({
+  api,
   request,
   onDecision,
   copy,
 }: {
+  api?: Pick<PanelApi, 'reportApprovalDisplayed'>
   request: ApprovalRequest
   onDecision: (decision: ApprovalDecision) => void
   copy: PanelCopy
 }): React.JSX.Element {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (request.expiresAt === undefined) return
+    let stopped = false
+    let reported = false
+    const tick = async (): Promise<void> => {
+      setNow(Date.now())
+      if (reported || !api || document.visibilityState !== 'visible') return
+      try {
+        const current = await chrome.windows.getCurrent()
+        if (stopped || !current.focused || document.visibilityState !== 'visible') return
+        await api.reportApprovalDisplayed(request.id)
+        reported = true
+      } catch { /* Keep the notification fallback when the panel reconnects. */ }
+    }
+    const frame = requestAnimationFrame(() => { void tick() })
+    const timer = setInterval(() => { void tick() }, 1000)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(frame)
+      clearInterval(timer)
+    }
+  }, [api, request.id, request.expiresAt])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onDecision('deny')
@@ -438,7 +463,9 @@ export function ApprovalDialog({
         <div className="approval-heading">
           <span className="approval-shield"><ShieldIcon /></span>
           <div>
-            <span className="eyebrow">{copy.approval.eyebrow}</span>
+            <span className="eyebrow">{copy.approval.eyebrow}
+              {request.expiresAt !== undefined && ` · ${copy.approval.remaining(Math.max(0, Math.ceil((request.expiresAt - now) / 1000)))}`}
+            </span>
             <h2 id="approval-title">{request.kind === 'read' ? copy.approval.readTitle : copy.approval.actionTitle}</h2>
           </div>
         </div>
@@ -624,6 +651,7 @@ export function App(): React.JSX.Element {
   const [uiScale, setUiScale] = useState(1)
   const uiScaleRef = useRef(1)
   const uiScaleChosenRef = useRef(false)
+  const [approvalExpired, setApprovalExpired] = useState(false)
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
   const [tabAffinity, setTabAffinity] = useState<TabAffinityState | null>(null)
   const [trustedOriginInput, setTrustedOriginInput] = useState('')
@@ -852,9 +880,11 @@ export function App(): React.JSX.Element {
     })
     const offEvent = api.onEvent((frame) => { void onFrame(frame) })
     const offApproval = api.onApprovalRequest((request) => {
+      setApprovalExpired(false)
       updateApprovalQueue((current) => current.some((entry) => entry.id === request.id) ? current : [...current, request])
     })
-    const offApprovalResolved = api.onApprovalResolved((id) => {
+    const offApprovalResolved = api.onApprovalResolved((id, expired) => {
+      if (expired) setApprovalExpired(true)
       updateApprovalQueue((current) => current.filter((request) => request.id !== id))
     })
     const offTabAffinity = api.onTabAffinity(setTabAffinity)
@@ -1821,8 +1851,10 @@ export function App(): React.JSX.Element {
   )
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession
   const approvalDialog = !approvalReadyForSession(queuedApproval, sessionRef.current, sessionChanging)
-    ? null
-    : <ApprovalDialog request={queuedApproval!} onDecision={decideApproval} copy={copy} />
+    ? (approvalExpired && !queuedApproval
+      ? <button className="approval-expired" onClick={() => setApprovalExpired(false)}>{copy.approval.expired} ×</button>
+      : null)
+    : <ApprovalDialog key={queuedApproval!.id} api={api} request={queuedApproval!} onDecision={decideApproval} copy={copy} />
 
   if (showSettings) {
     return (

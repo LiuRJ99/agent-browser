@@ -22,7 +22,7 @@
  *   bg → panel: { type: 'status', state: BridgeState, caps? }
  *   bg → panel: { type: 'event', frame: ServerFrame }
  *   bg → panel: { type: 'approval.request', request }
- *   bg → panel: { type: 'approval.resolved', id }
+ *   bg → panel: { type: 'approval.resolved', id, expired }
  *   bg → panel: { type: 'session.resume-hint', sessionId }
  *   bg → panel: { type: 'selection', selection }
  *   bg → panel: { type: 'tab-affinity', state }
@@ -47,6 +47,7 @@ import { BridgeClient, type BridgeState } from './bridge.ts'
 import { discoveryRetryDelay } from './discovery-retry.ts'
 import { BridgeRpcError, createRpc } from './rpc.ts'
 import {
+  approvalFailure,
   dispatchOpenTab,
   dispatchToolCall,
   isTabManagementTool,
@@ -570,9 +571,9 @@ function broadcastEvent(frame: ServerFrame): void {
   }
 }
 
-function broadcastApprovalResolved(id: string): void {
+function broadcastApprovalResolved(id: string, expired = false): void {
   for (const port of panelPorts) {
-    try { port.postMessage({ type: 'approval.resolved', id }) } catch { /* port already closed */ }
+    try { port.postMessage({ type: 'approval.resolved', id, expired }) } catch { /* port already closed */ }
   }
 }
 
@@ -598,11 +599,11 @@ function notifyApproval(request: ApprovalRequest, _windowId: number): void {
   const copy = getUiLocale() === 'zh'
     ? {
         title: '浏览器操作等待确认',
-        message: '点击通知打开 agent-browser，并在 60 秒内确认或拒绝。',
+        message: '点击打开 agent-browser，在倒计时结束前确认或拒绝。',
       }
     : {
         title: 'Browser action awaiting approval',
-        message: 'Click to open agent-browser, then allow or deny within 60 seconds.',
+        message: 'Open agent-browser and decide before the countdown ends.',
       }
   void Promise.resolve(chrome.notifications.create(approvalNotificationId(request.id), {
     type: 'basic',
@@ -622,6 +623,11 @@ const approvals = new ApprovalCoordinator({
   notify: notifyApproval,
   clearNotification: clearApprovalNotification,
   resolved: broadcastApprovalResolved,
+  countChanged(count) {
+    if (!chrome.action?.setBadgeText) return
+    if (count) void chrome.action.setBadgeBackgroundColor({ color: '#B42318' }).catch(() => {})
+    void chrome.action.setBadgeText({ text: count ? String(count) : '' }).catch(() => {})
+  },
 })
 
 function responseMessages(): { unavailable: string; timeout: string; duplicate: string; disconnected: string } {
@@ -1290,13 +1296,13 @@ async function handleAttachTabCall(
     const authorization = await authorizeToolCall({
       kind: 'action',
       action: 'browser_attach_tab',
-      summary: `Attach this session to tab ${tabId} (${origin ?? 'unknown origin'}).`,
+      summary: `browser_attach_tab · ${tabId} · ${(targetTab.title ?? '').slice(0, 100)}`,
       origins: origin === undefined ? [] : [origin],
       canTrust: origin !== undefined,
 
     }, signal, targetTab.windowId, effectiveSessionId)
     if (authorization !== 'approved') {
-      return { ok: false, error: { code: authorization === 'timed-out' ? 'timeout' : authorization === 'cancelled' ? 'bridge-closed' : 'action-failed', message: authorization === 'denied' ? 'The user denied the browser approval request for "browser_attach_tab".' : 'The browser approval request for "browser_attach_tab" could not be completed.' } }
+      return approvalFailure({ action: 'browser_attach_tab' }, authorization)
     }
     const currentTab = await chrome.tabs.get(tabId)
     if ((currentTab.url ?? '') !== (targetTab.url ?? '')) {
@@ -2033,6 +2039,11 @@ chrome.runtime.onConnect.addListener((port) => {
             broadcastTabAffinity()
           }
         }
+        break
+      }
+      case 'approval.displayed': {
+        const { id } = message as { id?: unknown }
+        if (typeof id === 'string') approvals.displayed(id)
         break
       }
       case 'approval.response': {

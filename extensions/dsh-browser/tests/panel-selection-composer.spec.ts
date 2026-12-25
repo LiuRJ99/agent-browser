@@ -58,6 +58,7 @@ describe('attaching a page selection in the composer', () => {
       onTabAffinity: vi.fn(() => unsubscribe),
       onSelection: vi.fn((callback) => { onSelection = callback; return unsubscribe }),
       onSessionResumeHint: vi.fn((callback) => { onResumeHint = callback; return unsubscribe }),
+      reportApprovalDisplayed: vi.fn(async () => {}),
       respondToApproval: vi.fn(async () => {}),
       resolveTabAffinity: vi.fn(async () => {}),
       rebindTabAffinity: vi.fn(async () => {}),

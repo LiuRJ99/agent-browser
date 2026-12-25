@@ -274,7 +274,7 @@ async function dispatchTabNativeTool(
 }
 
 /** Preserve the factual approval outcome for the model without prescribing a response. */
-function approvalFailure(approval: ApprovalPrompt, authorization: Exclude<ApprovalAuthorization, 'approved'>): ToolAnswer {
+export function approvalFailure(approval: Pick<ApprovalPrompt, 'action'>, authorization: Exclude<ApprovalAuthorization, 'approved'>): ToolAnswer {
   switch (authorization) {
     case 'denied':
       return {
@@ -289,11 +289,17 @@ function approvalFailure(approval: ApprovalPrompt, authorization: Exclude<Approv
           message: `No browser side panel was available to receive or complete the approval request for "${approval.action}".`,
         },
       }
-    case 'timed-out':
+    case 'timeout-no-panel':
+    case 'timeout-unconfirmed':
+    case 'timed-out': {
+      const stage = authorization === 'timeout-no-panel' ? 'No panel received the request.'
+        : authorization === 'timeout-unconfirmed' ? 'Panel delivery succeeded, but foreground display was not confirmed.'
+        : 'The panel confirmed foreground display, but no decision arrived.'
       return {
         ok: false,
-        error: { code: 'timeout', message: `The browser approval request for "${approval.action}" timed out before the user responded.` },
+        error: { code: 'timeout', message: `Browser approval for "${approval.action}" expired after 60s. ${stage} Open the agent-browser side panel and notify the user before retrying. The expired request cannot be approved.` },
       }
+    }
     case 'cancelled':
       return {
         ok: false,

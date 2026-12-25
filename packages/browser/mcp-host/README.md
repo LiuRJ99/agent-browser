@@ -214,9 +214,12 @@ label. Use navigation only to intentionally replace the current page.
 ## Approvals without a panel
 
 - Reads: default `auto`, no prompt.
-- Writes: the approval dialog is delivered to every open side panel. With no
-  panel, a system notification is shown and the action waits up to 60 seconds.
-  If nobody responds, the tool fails.
+- Writes: the approval dialog is delivered to every open side panel. The badge counts
+  pending requests. With notifications enabled, the extension requests a system
+  notification immediately if no panel receives the request, or after three
+  seconds without confirmation from a visible panel in a focused window.
+  The 60-second deadline starts when approval is requested. Reopening the panel
+  does not reset it. Alert the user before retrying an expired request.
 - To work headless, add the destination origins to **Always-allowed domains**
   in the side panel settings (or answer **Trust origin** once in an approval).
   `browser_close_tab` always asks and cannot inherit origin trust.

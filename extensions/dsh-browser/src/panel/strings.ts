@@ -13,6 +13,8 @@ export interface PanelCopy {
     origins: string
     unknownOrigin: string
     deny: string
+    remaining: (seconds: number) => string
+    expired: string
     allowOnce: string
     alwaysAllowReads: string
     trustSession: string
@@ -239,6 +241,8 @@ const EN: PanelCopy = {
     origins: 'Origins involved',
     unknownOrigin: 'Unknown origin',
     deny: 'Deny',
+    remaining: seconds => `${seconds}s left`,
+    expired: 'Approval expired. Ask the assistant to send a new request.',
     allowOnce: 'Allow once',
     alwaysAllowReads: 'Always allow reads',
     trustSession: 'Trust this domain for this session',
@@ -330,7 +334,7 @@ const EN: PanelCopy = {
     sharingAsk: 'Ask every time',
     sharingOff: 'Off',
     approvalNotifications: 'Browser approval notifications',
-    approvalNotificationsHelp: 'Notify you when an approval arrives while the side panel is closed',
+    approvalNotificationsHelp: 'Notify when the panel is closed or does not confirm foreground display within 3 seconds',
     autoResumeSession: 'Resume the last conversation',
     autoResumeSessionHelp: 'Reopen the most recently active browser conversation instead of starting over',
     autoFollowActiveTab: 'Automatically follow the active tab',
@@ -481,6 +485,8 @@ const ZH: PanelCopy = {
     origins: '涉及来源',
     unknownOrigin: '未知来源',
     deny: '拒绝',
+    remaining: seconds => `剩余 ${seconds} 秒`,
+    expired: '审批已过期，请让助手重新发起请求。',
     allowOnce: '仅允许这一次',
     alwaysAllowReads: '始终允许读取',
     trustSession: '本次会话信任此域',
@@ -572,7 +578,7 @@ const ZH: PanelCopy = {
     sharingAsk: '每次询问',
     sharingOff: '关闭',
     approvalNotifications: '浏览器审批通知',
-    approvalNotificationsHelp: '侧栏关闭时收到审批请求，通过系统通知提醒你',
+    approvalNotificationsHelp: '侧栏关闭或 3 秒内未确认在前台显示审批时，通过系统通知提醒你',
     autoResumeSession: '续接上次会话',
     autoResumeSessionHelp: '重新打开最近活跃的浏览器会话，而不是从新会话开始',
     autoFollowActiveTab: '自动跟随当前标签页',

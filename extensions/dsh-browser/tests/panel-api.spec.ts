@@ -86,11 +86,11 @@ describe('panel protocol', () => {
     }
 
     receive?.({ type: 'approval.request', request })
-    receive?.({ type: 'approval.resolved', id: request.id })
+    receive?.({ type: 'approval.resolved', id: request.id, expired: true })
     api.respondToApproval(request.id, 'trust-session')
 
     expect(requestListener).toHaveBeenCalledWith(request)
-    expect(resolvedListener).toHaveBeenCalledWith(request.id)
+    expect(resolvedListener).toHaveBeenCalledWith(request.id, true)
     expect(postMessage).toHaveBeenCalledWith({
       type: 'approval.response',
       id: request.id,

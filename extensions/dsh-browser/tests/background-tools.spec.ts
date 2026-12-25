@@ -429,7 +429,7 @@ describe('dispatchToolCall', () => {
       ok: false,
       error: {
         code: 'timeout',
-        message: 'The browser approval request for "browser_press" timed out before the user responded.',
+        message: 'Browser approval for "browser_press" expired after 60s. The panel confirmed foreground display, but no decision arrived. Open the agent-browser side panel and notify the user before retrying. The expired request cannot be approved.',
       },
     })
     expect(chromeMock.sendMessage).not.toHaveBeenCalled()

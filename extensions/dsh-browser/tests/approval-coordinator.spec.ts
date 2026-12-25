@@ -22,6 +22,7 @@ function harness(delivered = false) {
     notify: vi.fn(),
     clearNotification: vi.fn(),
     resolved: vi.fn(),
+    countChanged: vi.fn(),
   }
   const coordinator = new ApprovalCoordinator(callbacks, 60_000)
   return { callbacks, coordinator }
@@ -62,7 +63,7 @@ describe('ApprovalCoordinator', () => {
     expect(settled).toBe(false)
 
     await vi.advanceTimersByTimeAsync(1)
-    await expect(pending).resolves.toEqual({ status: 'timed-out' })
+    await expect(pending).resolves.toEqual({ status: 'timeout-no-panel' })
   })
 
   it('cancels a pending approval when its tool call is withdrawn', async () => {
@@ -89,5 +90,39 @@ describe('ApprovalCoordinator', () => {
 
     await expect(sessionOne).resolves.toEqual({ status: 'decision', decision: 'allow-once' })
     await expect(sessionTwo).resolves.toEqual({ status: 'cancelled' })
+  })
+})
+
+describe('approval visibility and deadlines', () => {
+  it('distinguishes message delivery from foreground display across clients', async () => {
+    vi.useFakeTimers()
+    const { coordinator, callbacks } = harness(true)
+    const first = coordinator.request(PROMPT, new AbortController().signal, 1, 'mcp:a')
+    const second = coordinator.request(PROMPT, new AbortController().signal, 2, 'mcp:b')
+    const requests: string[] = []
+    coordinator.replay(request => { requests.push(request.id); return true })
+    expect(callbacks.countChanged).toHaveBeenLastCalledWith(2)
+    coordinator.displayed(requests[0]!)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(callbacks.notify).toHaveBeenCalledTimes(1)
+    expect(callbacks.notify).toHaveBeenCalledWith(expect.objectContaining({ id: requests[1] }), 2)
+    await vi.advanceTimersByTimeAsync(57000)
+    expect(await first).toEqual({ status: 'timed-out' })
+    expect(await second).toEqual({ status: 'timeout-unconfirmed' })
+    expect(callbacks.countChanged).toHaveBeenLastCalledWith(0)
+  })
+
+  it('rejects late decisions even if the timeout callback was delayed', async () => {
+    vi.useFakeTimers()
+    const { coordinator, callbacks } = harness(true)
+    const pending = coordinator.request(PROMPT, new AbortController().signal, 1)
+    coordinator.replay(request => {
+      vi.setSystemTime(request.expiresAt!)
+      coordinator.respond(request.id, 'trust-origin')
+      return false
+    })
+    expect(await pending).toEqual({ status: 'timeout-unconfirmed' })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(callbacks.notify).not.toHaveBeenCalled()
   })
 })
